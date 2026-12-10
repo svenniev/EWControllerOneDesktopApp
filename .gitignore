@@ -1,0 +1,9 @@
+/build/
+/dist/
+/artifacts/
+/out/
+/test-artifacts/
+/CMakeUserPresets.json
+/.vs/
+*.user
+*.log

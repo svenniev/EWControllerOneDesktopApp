@@ -1,0 +1,21 @@
+EW Controller One Test Application — dependency notices
+
+wxWidgets v3.2.8
+Official source: https://github.com/wxWidgets/wxWidgets
+Commit: 8aef5f40b93958719771331ca03866b7b6fff6bf
+wxWindows Library Licence (LGPL with wxWidgets linking exception).
+See wxWidgets/licence.txt and wxWidgets/lgpl.txt.
+
+nlohmann/json v3.12.0
+Official source: https://github.com/nlohmann/json
+Commit: 55f93686c01528224f448c19128836e7df245f72
+MIT License; see nlohmann-json/LICENSE.MIT.
+
+wxWidgets' enabled bundled dependencies include zlib, libpng, Expat, PCRE2
+and NanoSVG. Their upstream notices are installed in separate subdirectories.
+The wxWidgets repository pins submodule revisions. Examples and dependency
+tests are disabled. JPEG/TIFF/webview/media/richtext/HTML are not required.
+
+Microsoft Windows system libraries are used through the Windows SDK.
+MSVC runtime is statically linked using the installed Visual Studio toolchain.
+STM32CubeProgrammer is not redistributed or installed by this application.
