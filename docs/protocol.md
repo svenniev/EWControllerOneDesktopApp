@@ -1,14 +1,16 @@
 # Protocol implementation notes
 
 The normative v1 field/command contract is `EWControllerOneTestApp.md` in this
-directory. Board `EWControllerOne`, version integer 1, RAM-only calibration.
+directory, extended by `profiles.md` for firmware 1.4.0. Board `EWControllerOne`,
+version integer 1. TARE/CAL operate in RAM; schema-1 settings persist calibration.
 Unknown additive fields are accepted. Unknown versions disable actuation.
 All required fields are validated: JSON integer ranges, exact array lengths,
 numeric 0/1 report flags and true JSON booleans for replies/INFO.
 
-The host emits only INFO, PING, REPORT, HAPTIC L/R, STOP, STRAIN TARE and STRAIN
-CAL. IDs begin at 1, increment modulo uint32 skipping zero, and reply matching
-requires both ID and type. Each open establishes new framing, motion baseline
+The host emits INFO, PING, REPORT, HAPTIC L/R, STOP, STRAIN TARE/CAL and the
+documented SETTINGS commands. IDs begin at 1, increment modulo uint32 skipping zero, and reply matching
+requires both ID and type (an error `reply` may reject a settings request).
+Each open establishes new framing, motion baseline
 and handshake. The 2048-byte decoder discards an overlong line through LF and
 resynchronizes. A malformed JSON object never poisons the next complete line.
 
@@ -25,7 +27,15 @@ strain values and force are gated by their flags in the display. GPIO lines are
 independent. Display percentages are raw ADC / 4095; they are not calibration.
 
 An ordinary STOP waits for the current request to finish (at most its remaining
-one-second timeout). Close cancels the outstanding request and starts a safety
+one-second timeout; SAVE permits ten seconds). Close cancels the outstanding request and starts a safety
 STOP with a fresh ID, then closes after the reply or 250 ms. DTR deassertion is
 the firmware's final stop boundary. Do not treat a timeout as evidence a command
 did not execute.
+
+Settings transfer pauses REPORT, serializes GET chunks of at most 16 words,
+validates schema-1 fields and CRC32 over all 832 little-endian uint32 words,
+and checks EDIT before SAVE and SAVED afterwards. SAVE timeout does not cause a
+replay: STATUS/SAVED reconcile it. Disconnect retains the desktop draft and
+forces a fresh read. Calibration import is explicit; profile imports preserve
+the first 32 global words. New telemetry permits haptic duty 0..100; the app's
+bounded test buttons continue issuing the existing default-duty commands.

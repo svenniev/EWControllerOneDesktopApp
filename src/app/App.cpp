@@ -1,5 +1,7 @@
 #include "ui/MainFrame.h"
 #include <wx/image.h>
+#include <wx/xrc/xmlres.h>
+void InitControllerResources();
 namespace ew {
 int appExitCode = 0;
 class App final : public wxApp {
@@ -8,7 +10,10 @@ class App final : public wxApp {
         SetAppName("EWControllerOne");
         SetVendorName("EikonalWorks");
         wxInitAllImageHandlers();
+        wxXmlResource::Get()->InitAllHandlers();
+        InitControllerResources();
         bool simulate = false, smoke = false;
+        std::wstring hardwareSmoke;
         int scale = 100;
         for (int i = 1; i < argc; ++i) {
             wxString a = argv[i];
@@ -17,6 +22,8 @@ class App final : public wxApp {
             else if (a == "--ui-smoke") {
                 simulate = true;
                 smoke = true;
+            } else if (a.StartsWith("--hardware-smoke=")) {
+                hardwareSmoke = a.Mid(17).ToStdWstring();
             } else if (a.StartsWith("--layout-scale=")) {
                 long n = 100;
                 a.Mid(15).ToLong(&n);
@@ -28,7 +35,9 @@ class App final : public wxApp {
                 return false;
             }
         }
-        auto *frame = new MainFrame(simulate, smoke, scale);
+        if (!hardwareSmoke.empty() && (simulate || smoke))
+            return false;
+        auto *frame = new MainFrame(simulate, smoke, scale, hardwareSmoke);
         frame->Show();
         SetTopWindow(frame);
         return true;

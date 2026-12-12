@@ -1,3 +1,52 @@
+# Profile update validation - 2026-12-10
+
+Release: EW Controller One Test Application 1.1.0, Windows x64, firmware contract 1.4.0 / schema 1.
+
+## Automated checks
+
+- Debug and Release builds use pinned wxWidgets 3.2.8 and nlohmann/json 3.12.0 source dependencies with static runtimes. Global vcpkg injection is disabled for these projects.
+- 2,471 diagnostic/core assertions and 2,004 profile assertions pass. The independent Python encoder matches all factory words; zlib CRC32 is **4163089869**.
+- CTest includes core acceptance, profile acceptance, independent CRC oracle and three native GUI smoke workflows (100/150/200 layout scales). Native monitor DPI was 144; the layout scales are synthetic stress tests, not three physical DPI monitors.
+- Profile tests cover all GET chunks, fragmented replies, strict JSON types, unsigned ranges, reserved zeros, complete usage coverage, signed strain scale, name packing, profile/calibration separation, physical trigger mapping, RGB ordering and BLE identity change detection.
+- Transfer tests cover default/unpersisted and persisted states, changed-word saves, EDIT mismatch withholding SAVE, flash failure, cancellation, lost SAVE reply after commit, corrupt SAVED readback, disconnect after commit and reconnect reconciliation without replaying SAVE.
+- Native GUI tests dispatch editing events through each numeric/enum field, device classes, name, all 22 bindings, modifier/mouse masks, all eight RGB pickers and every raw calibration field. They check four tabs, default Test selection, embedded artwork/icon, keyboard navigation, safe stop visibility, calibration, stale handling and mock firmware upload.
+- Firmware validation accepts 480 KiB and rejects 480 KiB + 1 byte, preserving the settings region. No mass erase command is generated.
+- Portable delivery was smoke-tested from a directory containing only EWControllerOne.exe: exit 0. No external artwork or runtime DLLs were present. The release ZIP and standalone EXE are under dist/.
+- Release PE imports contain Windows system DLLs only; no external wxWidgets or MSVC runtime DLL is required. Six PNG illustrations are embedded through wxrc-generated memory resources; the supplied app icon is embedded as a native multi-size ICO.
+
+Build logs, JUnit XML and screenshots are under `build/profile-*-build.log`, `build/profile-*-tests.xml`, and `build/ui-smoke-*`. The guide is [PROFILE_EDITOR.md](PROFILE_EDITOR.md).
+
+## COM5 hardware checks
+
+The connected device reported EWControllerOne firmware **1.4.0**, settings schema 1, five profile slots and persistent-calibration capability. STATUS reported persisted=true, generation **4**, active slot **0**, and saved CRC **4163089869**.
+
+The `ew_hardware_test` executable uses the application's actual Runtime, Session, serial transport and SettingsTransfer implementation. It completed:
+
+1. INFO/REPORT handshake, telemetry and full STATUS/SAVED/LIVE reads.
+2. Backup of all 832 SAVED and LIVE words before staging any modification.
+3. BEGIN, a one-word change to the Y-slot LED draft, VALIDATE, complete EDIT readback, and ABORT. Saved settings and generation remained unchanged.
+4. SAVE of byte-identical settings, followed by STATUS and complete SAVED readback. Generation remained 4: this exercises the firmware's already-persisted no-erase path.
+5. Telemetry interval restoration, STOP, disconnect/DTR close, reconnect and complete readback. SAVED and LIVE were identical to the backups.
+6. Independent Python zlib CRC verification of the before/after hardware backups.
+
+Evidence is preserved under `artifacts/hardware-2026-12-10/` (also originally under `build/hardware-2026-12-10/`). The initial discovery code recorded the Windows interface identifier in the backup UID field; the updated discovery code extracts the stable 24-hex MCU UID from the newer profile-suffixed USB serial.
+
+The user deliberately unplugged the controller before leaving. Connection testing is deferred at the user's request until they return. The completed serial transaction tests above remain valid; all implementation, local tests and release packaging are complete.
+
+### Resume connection testing
+
+When the user returns and reconnects the controller in Function diagnostic mode:
+
+1. Enumerate the current COM port; do not assume Windows has retained COM5. Verify the updated discovery extracts the stable 24-hex MCU UID from the profile-suffixed USB serial.
+2. Run the release GUI's read-only hardware smoke with `--hardware-smoke=COM5` (substitute the enumerated port). Confirm INFO, telemetry, automatic SAVED/LIVE reads, embedded artwork, profile status and orderly disconnect. Evidence is written under `hardware-ui` in the process working directory.
+3. Compare the reported generation and CRC with the preserved baseline (generation 4, CRC 4163089869), allowing for any intentional firmware/settings changes the user has made in the meantime. Preserve the existing backups.
+4. Record the outcome here. Further physical acceptance requires the user and assembled hardware; do not infer it from the GUI or simulator.
+
+No background polling, automatic reconnection or hardware writes are scheduled while the controller is absent.
+
+No reset, firmware flash, changed flash commit, TARE/CAL, pairing deletion, or haptic actuation was performed on the hardware. This does not verify physical LED illumination, mechanical input correspondence, force accuracy, motor movement, BLE pairing/bonds, HID receipt or experimental flick gestures. These need explicit physical acceptance with the assembled controller.
+
+---
 # Validation report — 2026-10-04
 
 Release: EW Controller One Test Application 1.0.0, Windows x64.

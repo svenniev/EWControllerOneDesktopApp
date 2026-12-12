@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource xmlns="http://www.wxwidgets.org/wxxrc" version="2.5.3.0">
+  <object class="wxBitmap" name="color_front">color-front-mirrored.png</object>
+  <object class="wxBitmap" name="color_top">color-top.png</object>
+  <object class="wxBitmap" name="dark_front">dark-front-mirrored.png</object>
+  <object class="wxBitmap" name="dark_top">dark-top.png</object>
+  <object class="wxBitmap" name="outline_front">outline-front-mirrored.png</object>
+  <object class="wxBitmap" name="outline_top">outline-top.png</object>
+</resource>

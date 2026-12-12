@@ -7,12 +7,13 @@
 #include "device/Runtime.h"
 #include "flash/Flash.h"
 #include "Plots.h"
+#include "ProfilesPanel.h"
 #include <future>
 #include <map>
 namespace ew {
 class MainFrame : public wxFrame {
   public:
-    MainFrame(bool simulate, bool smoke, int scale);
+    MainFrame(bool simulate, bool smoke, int scale, std::wstring hardwareSmoke = {});
     int smokeResult() const {
         return smokeFailed_ ? 1 : 0;
     }
@@ -42,13 +43,16 @@ class MainFrame : public wxFrame {
     void loadRecord();
     void record();
     void smoke(Millis now, const SessionView &view);
+    void hardwareSmoke(Millis now, const SessionView &view);
     void snapshot(const std::string &name);
     bool simulate_, smoke_, closing_ = false, smokeFailed_ = false;
     int layoutScale_;
+    std::wstring hardwareSmokePort_;
     Runtime runtime_;
     FlashService flash_;
     wxTimer timer_;
     wxNotebook *notebook_{};
+    ProfilesPanel *profiles_{};
     wxChoice *ports_{}, *faults_{}, *units_{}, *probes_{};
     wxButton *connect_{}, *refresh_{}, *stop_{}, *left_{}, *right_{}, *tare_{}, *markLoad_{}, *calibrate_{},
         *record_{}, *upload_{}, *inspect_{}, *pickCli_{}, *pickBin_{}, *cancelUpload_{}, *reconnect_{},

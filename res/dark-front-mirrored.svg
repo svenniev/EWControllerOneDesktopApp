@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="575" viewBox="0 0 1000 575" role="img" class="controller-dark-front-mirrored">
+  <title>EIKONAL.WORKS One — Front (port-side) view, mirrored left to right — Dark UI</title>
+  <desc>Configuration art. The same side of the controller is on the right in both views. Transparent canvas.</desc>
+  <style>.controller-dark-front-mirrored .shell, .controller-dark-front-mirrored .upper, .controller-dark-front-mirrored .lower, .controller-dark-front-mirrored .well, .controller-dark-front-mirrored .stick, .controller-dark-front-mirrored .ball, .controller-dark-front-mirrored .dpad, .controller-dark-front-mirrored .key, .controller-dark-front-mirrored .face, .controller-dark-front-mirrored .socket {
+      stroke:#c9d6e5;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round
+    }.controller-dark-front-mirrored .shell {fill:#263344}.controller-dark-front-mirrored .upper {fill:#3e5167}.controller-dark-front-mirrored .lower {fill:#36495f}.controller-dark-front-mirrored .well {fill:#1b2736}.controller-dark-front-mirrored .stick {fill:#455d77}.controller-dark-front-mirrored .ball {fill:#111b29}.controller-dark-front-mirrored .dpad {fill:#7157a4}.controller-dark-front-mirrored .key {fill:#635087}.controller-dark-front-mirrored .socket {fill:#101a28}.controller-dark-front-mirrored .seam, .controller-dark-front-mirrored .detail, .controller-dark-front-mirrored .arc {fill:none;stroke-linecap:round;stroke-linejoin:round}.controller-dark-front-mirrored .seam {stroke:#718499;stroke-width:2}.controller-dark-front-mirrored .detail {stroke:#c9d6e5;stroke-width:2.5}.controller-dark-front-mirrored .arc {stroke:#a8bdd7;stroke-width:4}.controller-dark-front-mirrored .metal {fill:#8fa5bc}.controller-dark-front-mirrored .hit {fill:#fff;fill-opacity:0;stroke:none;stroke-width:4;stroke-linejoin:round;pointer-events:all}.controller-dark-front-mirrored .control.is-active > .hit {stroke:#36a3ff}.controller-dark-front-mirrored .face-1 {fill:#448873}.controller-dark-front-mirrored .face-2 {fill:#a95078}.controller-dark-front-mirrored .face-3 {fill:#397ca1}.controller-dark-front-mirrored .face-4 {fill:#a48a49}
+  </style>
+
+    <g id="dark-front-mirrored-underside-tab-left" class="control" data-control="underside-tab-left">
+    <title>Left underside tab</title>
+    <path class="lower" d="M132 475 L271 475 L264 506 Q262 526 249 528 L212 528 Q197 528 193 512 L185 490 Z"/>
+    <path class="hit" d="M132 475 L271 475 L264 506 Q262 526 249 528 L212 528 Q197 528 193 512 L185 490 Z"/>
+  </g>
+    <g id="dark-front-mirrored-underside-tab-right" class="control" data-control="underside-tab-right">
+    <title>Right underside tab</title>
+    <path class="lower" d="M730 475 L869 475 L816 490 L807 513 Q802 528 788 528 L751 528 Q738 528 735 508 Z"/>
+    <path class="hit" d="M730 475 L869 475 L816 490 L807 513 Q802 528 788 528 L751 528 Q738 528 735 508 Z"/>
+  </g>
+  <g aria-hidden="true">
+    <rect class="well" x="180" y="97" width="26" height="38" rx="7"/>
+    <path class="stick" d="M91 82 C91 55 117 44 151 44 H225 C257 44 280 57 280 81 V93 C280 103 267 112 248 113 H121 C103 112 91 103 91 93 Z"/>
+    <path class="dpad" d="M226 112 V106 Q226 92 243 92 L257 92 Q264 81 277 83 H303 Q318 83 321 102 Q346 101 349 117 L349 129 Z"/>
+    <path class="key" d="M544 124 Q550 104 568 119 L572 132 Z"/>
+    <path class="face face-1" d="M618 128 Q621 105 638 106 Q656 108 665 130 Z"/>
+    <path class="face face-2" d="M693 127 Q698 103 714 108 Q726 111 730 131 Z"/>
+  </g>
+  <path class="shell" d="M60 261 C61 212 63 187 74 156 C89 125 119 110 167 105 C266 98 392 122 500 128 C608 125 724 107 829 126 C900 139 931 162 939 209 C942 271 939 341 936 393 C933 456 908 485 864 492 C810 504 748 486 677 465 C611 445 545 437 501 438 C457 437 392 449 326 469 C253 491 183 499 133 493 C87 485 66 455 62 396 C59 346 60 299 60 261 Z"/>
+  <path class="seam" d="M64 245 C80 267 134 268 189 267 C298 268 385 258 455 255 M548 255 C636 257 709 267 818 267 C872 269 924 272 938 252"/>
+  <path class="seam" d="M65 307 C88 325 145 333 212 330 C320 326 411 313 500 315 C591 313 678 328 787 331 C850 333 911 325 936 310"/>
+    <g id="dark-front-mirrored-trackball" class="control" data-control="trackball">
+    <title>Trackball (partly visible from the front)</title>
+    <path class="ball" d="M709 126 C732 98 759 83 797 84 C859 86 899 114 921 162 C935 191 941 220 940 246 C941 271 936 295 930 310 C929 286 929 263 929 241 C929 198 920 174 902 158 C865 128 802 121 709 126 Z"/><path class="arc" d="M771 102 C802 94 833 101 859 113"/>
+    <path class="hit" d="M709 126 C732 98 759 83 797 84 C859 86 899 114 921 162 C935 191 941 220 940 246 C941 271 936 295 930 310 C929 286 929 263 929 241 C929 198 920 174 902 158 C865 128 802 121 709 126 Z"/>
+  </g>
+    <g id="dark-front-mirrored-shoulder-left" class="control" data-control="shoulder-left">
+    <title>Left shoulder button</title>
+    <rect class="upper" x="110" y="181" width="199" height="62" rx="29"/>
+    <rect class="hit" x="107" y="178" width="205" height="68" rx="31"/>
+  </g>
+    <g id="dark-front-mirrored-shoulder-right" class="control" data-control="shoulder-right">
+    <title>Right shoulder button</title>
+    <rect class="upper" x="692" y="181" width="199" height="62" rx="29"/>
+    <rect class="hit" x="689" y="178" width="205" height="68" rx="31"/>
+  </g>
+    <g id="dark-front-mirrored-trigger-left" class="control" data-control="trigger-left">
+    <title>Left trigger</title>
+    <path class="lower" d="M86 431 C77 405 85 374 107 356 C125 339 148 331 171 340 L286 383 C298 388 302 393 303 405 L304 443 C304 455 297 458 285 461 L178 485 C139 495 103 474 86 431 Z"/>
+    <path class="hit" d="M86 431 C77 405 85 374 107 356 C125 339 148 331 171 340 L286 383 C298 388 302 393 303 405 L304 443 C304 455 297 458 285 461 L178 485 C139 495 103 474 86 431 Z"/>
+  </g>
+    <g id="dark-front-mirrored-trigger-right" class="control" data-control="trigger-right">
+    <title>Right trigger</title>
+    <path class="lower" d="M914 431 C923 405 915 374 893 356 C875 339 852 331 829 340 L714 383 C702 388 698 393 697 405 L696 443 C696 455 703 458 715 461 L822 485 C861 495 897 474 914 431 Z"/>
+    <path class="hit" d="M914 431 C923 405 915 374 893 356 C875 339 852 331 829 340 L714 383 C702 388 698 393 697 405 L696 443 C696 455 703 458 715 461 L822 485 C861 495 897 474 914 431 Z"/>
+  </g>
+    <g id="dark-front-mirrored-usb-c" class="control" data-control="usb-c">
+    <title>USB-C port</title>
+    <rect class="upper" x="454" y="218" width="92" height="42" rx="8"/><rect class="socket" x="464" y="224" width="72" height="29" rx="14"/><rect class="metal" x="477" y="236" width="46" height="5" rx="2"/>
+    <rect class="hit" x="452" y="216" width="96" height="46" rx="10"/>
+  </g>
+    <g id="dark-front-mirrored-round-opening" class="control" data-control="round-opening">
+    <title>Round opening</title>
+    <circle class="socket" cx="435" cy="287" r="19"/>
+    <circle class="hit" cx="435" cy="287" r="22"/>
+  </g>
+</svg>

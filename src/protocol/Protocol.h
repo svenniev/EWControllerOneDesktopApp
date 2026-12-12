@@ -37,7 +37,7 @@ struct Message {
 };
 std::optional<Message> parseMessage(std::string_view line, std::string &error);
 Json nominalReport();
-enum class Command { Info, Ping, Report, Left, Right, Stop, Tare, Calibrate };
+enum class Command { Info, Ping, Report, Left, Right, Stop, Tare, Calibrate, Settings };
 std::string commandLine(uint32_t id, Command kind, uint32_t value = 0);
 const char *commandName(Command kind);
 int64_t moduloDelta(uint32_t newer, uint32_t older);

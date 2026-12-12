@@ -37,7 +37,29 @@ void Runtime::disconnect() {
 }
 bool Runtime::command(Command kind, uint32_t value) {
     std::lock_guard lock(mutex_);
+    if (settings_.view.busy && kind != Command::Stop)
+        return false;
     return session_.request(kind, value, monotonicMs());
+}
+SettingsView Runtime::settingsView() {
+    std::lock_guard lock(mutex_);
+    return settings_.view;
+}
+bool Runtime::loadSettings() {
+    std::lock_guard lock(mutex_);
+    return settings_.load(session_);
+}
+bool Runtime::saveSettings(const SettingsWords &words, bool verifyOnly) {
+    std::lock_guard lock(mutex_);
+    return settings_.save(session_, words, verifyOnly);
+}
+bool Runtime::captureStrain() {
+    std::lock_guard lock(mutex_);
+    return settings_.capture(session_);
+}
+void Runtime::cancelSettings() {
+    std::lock_guard lock(mutex_);
+    settings_.cancel();
 }
 SessionView Runtime::view() {
     std::lock_guard lock(mutex_);
@@ -207,6 +229,7 @@ void Runtime::run(bool simulate, Port port) {
                 if (closing_)
                     session_.close(now);
                 session_.tick(now);
+                settings_.tick(session_, now);
                 outbound = session_.takeWrite();
                 done = session_.readyToClose(now) || session_.view.state == State::Error;
             }
@@ -225,11 +248,13 @@ void Runtime::run(bool simulate, Port port) {
         std::lock_guard lock(mutex_);
         if (session_.view.state != State::Error)
             session_.closed();
+        settings_.disconnected(session_);
     } catch (const std::exception &e) {
         if (transport)
             transport->close();
         std::lock_guard lock(mutex_);
         session_.fail(e.what());
+        settings_.disconnected(session_);
     }
     running_ = false;
 }

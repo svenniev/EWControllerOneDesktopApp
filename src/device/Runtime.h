@@ -1,6 +1,7 @@
 #pragma once
 #include "Session.h"
 #include "simulator/Simulator.h"
+#include "profiles/Transfer.h"
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,11 @@ class Runtime {
     void disconnect();
     bool command(Command kind, uint32_t value = 0);
     SessionView view();
+    SettingsView settingsView();
+    bool loadSettings();
+    bool saveSettings(const SettingsWords &words, bool verifyOnly = false);
+    bool captureStrain();
+    void cancelSettings();
     std::vector<std::string> drainLog();
     void fault(Fault f);
     void load(int counts);
@@ -32,6 +38,7 @@ class Runtime {
     void record(const Json &report);
     std::mutex mutex_;
     Session session_;
+    SettingsTransfer settings_;
     std::thread worker_;
     std::atomic<bool> closing_{false}, running_{false};
     Fault fault_ = Fault::None;

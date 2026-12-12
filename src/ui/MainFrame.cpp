@@ -62,12 +62,18 @@ wxStaticBoxSizer *MainFrame::card(wxWindow *p, const wxString &title, const std:
     }
     return box;
 }
-MainFrame::MainFrame(bool simulate, bool smoke, int scale)
+MainFrame::MainFrame(bool simulate, bool smoke, int scale, std::wstring hardwareSmoke)
     : wxFrame(nullptr, wxID_ANY, "EW Controller One"), simulate_(simulate), smoke_(smoke),
       layoutScale_(smoke ? std::clamp(scale, 100, 200) : 100), flash_(simulate), timer_(this) {
+    hardwareSmokePort_ = std::move(hardwareSmoke);
+    SetIcon(wxIcon("IDI_APP_ICON", wxBITMAP_TYPE_ICO_RESOURCE));
     dataDir_ = path(wxStandardPaths::Get().GetUserLocalDataDir());
     if (smoke_) {
         smokeDir_ = std::filesystem::current_path() / ("ui-smoke-" + std::to_string(scale));
+        dataDir_ = smokeDir_;
+    }
+    if (!hardwareSmokePort_.empty()) {
+        smokeDir_ = std::filesystem::current_path() / "hardware-ui";
         dataDir_ = smokeDir_;
     }
     std::filesystem::create_directories(dataDir_);
@@ -84,6 +90,11 @@ MainFrame::MainFrame(bool simulate, bool smoke, int scale)
             for (size_t i = 0; i < 16; ++i)
                 if (j.contains("labels") && j["labels"].size() == 16 && j["labels"][i].is_string())
                     labels_[i] = w(j["labels"][i].get<std::string>()).Left(32);
+            if (!j.contains("physical_mapping") && labels_[3] == "Left trigger" &&
+                labels_[7] == "Right trigger") {
+                labels_[3] = "Right trigger";
+                labels_[7] = "Left trigger";
+            }
         }
     } catch (...) {
     }
@@ -121,11 +132,14 @@ MainFrame::MainFrame(bool simulate, bool smoke, int scale)
     notebook_ = new wxNotebook(root, wxID_ANY);
     auto *uploadPage = page("Upload Firmware");
     auto *calPage = page("Calibrations");
+    profiles_ = new ProfilesPanel(notebook_, runtime_);
+    notebook_->AddPage(profiles_, "Profiles");
     auto *testPage = page("Test");
     makeUpload(uploadPage);
     makeCalibration(calPage);
+    profiles_->makeCalibration(calPage);
     makeTest(testPage);
-    notebook_->SetSelection(2);
+    notebook_->SetSelection(3);
     outer->Add(notebook_, 1, wxEXPAND | wxLEFT | wxRIGHT, dip(24));
     auto *safety = new wxBoxSizer(wxHORIZONTAL);
     globalFault_ = label(root, L"Outputs locked — connect and wait for fresh telemetry");
@@ -299,9 +313,10 @@ void MainFrame::makeTest(wxScrolledWindow *p) {
         auto *sim = new wxBoxSizer(wxHORIZONTAL);
         sim->Add(label(p, "SIMULATOR fault"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dip(8));
         faults_ = new wxChoice(p, wxID_ANY);
-        for (auto s :
-             {"None", "Missing sensors", "Invalid ADC", "Stale link", "Malformed line", "Wrong protocol",
-              "Motor fault", "Device reboot", "Disconnect", "Slow / fragmented", "Lost command reply"})
+        for (auto s : {"None", "Missing sensors", "Invalid ADC", "Stale link", "Malformed line",
+                       "Wrong protocol", "Motor fault", "Device reboot", "Disconnect", "Slow / fragmented",
+                       "Lost command reply", "Lost SAVE reply after commit", "Flash save failure",
+                       "EDIT readback mismatch", "SAVED readback mismatch"})
             faults_->Append(s);
         faults_->SetSelection(0);
         faults_->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) {
@@ -331,7 +346,7 @@ void MainFrame::makeTest(wxScrolledWindow *p) {
     p->FitInside();
 }
 void MainFrame::makeCalibration(wxScrolledWindow *p) {
-    auto *title = label(p, "Stored in device RAM only; lost on reset");
+    auto *title = label(p, "TARE / CAL update RAM; capture and upload below to save calibration in flash");
     title->SetFont(GetFont().Bold());
     p->GetSizer()->Add(title, 0, wxALL, dip(16));
     calPreview_ = label(p, "Live preview: waiting for telemetry");
@@ -399,7 +414,7 @@ void MainFrame::makeCalibration(wxScrolledWindow *p) {
     three->Add(records, 0, wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
     reference_ = new wxTextCtrl(
         c, wxID_ANY,
-        "Loaded records are reference-only. Protocol v1 cannot restore calibration coefficients.",
+        "Observation records are reference-only. Import schema-1 hardware calibration through Profiles.",
         wxDefaultPosition, wxSize(-1, dip(54)), wxTE_MULTILINE | wxTE_READONLY);
     three->Add(reference_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
     p->GetSizer()->Add(three, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
@@ -461,7 +476,7 @@ void MainFrame::makeUpload(wxScrolledWindow *p) {
         probeRow->Add(demoBin_, 0, wxLEFT, dip(8));
     }
     box->Add(probeRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
-    binDetails_ = label(b, "No image selected. BIN only, 8 bytes to 512 KiB.\nInitial SP and Thumb reset "
+    binDetails_ = label(b, "No image selected. BIN only, 8 bytes to 480 KiB.\nInitial SP and Thumb reset "
                            "vector are checked; this cannot prove board compatibility.");
     binDetails_->SetMinSize(wxSize(-1, dip(95)));
     box->Add(binDetails_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
@@ -626,7 +641,7 @@ void MainFrame::saveRecord() {
     std::ofstream out(path(d.GetPath()));
     out << j.dump(2) << '\n';
     out.flush();
-    log(out ? "Calibration reference saved; coefficients remain RAM-only"
+    log(out ? "Calibration observation record saved; this does not save coefficients to the controller"
             : "Could not save calibration record");
 }
 void MainFrame::loadRecord() {
@@ -910,7 +925,7 @@ void MainFrame::renderFlash() {
                 wxString::Format(L"\nInitial SP 0x%08X / reset vector 0x%08X — plausibility only", bin.sp,
                                  bin.reset));
     } else
-        set(binDetails_, "No validated image. Select the generated BIN (8 bytes..512 KiB).");
+        set(binDetails_, "No validated image. Select the generated BIN (8 bytes..480 KiB).");
     set(review_,
         selected && f.firmware
             ? "Review probe " + probes_->GetStringSelection() + L" • address 0x08000000 • " +
@@ -962,6 +977,8 @@ void MainFrame::update(wxTimerEvent &) {
         uploadWaiting_ = false;
         flash_.upload(path(cli_->GetValue()), *pendingFirmware_, pendingProbe_, dataDir_ / "uploads");
     }
+    if (!closing_)
+        profiles_->update();
     auto v = runtime_.view();
     render(v);
     renderFlash();
@@ -985,6 +1002,49 @@ void MainFrame::update(wxTimerEvent &) {
     }
     if (smoke_)
         smoke(monotonicMs(), v);
+    if (!hardwareSmokePort_.empty())
+        hardwareSmoke(monotonicMs(), v);
+}
+void MainFrame::hardwareSmoke(Millis now, const SessionView &v) {
+    if (now - smokeStart_ > 20000) {
+        std::ofstream(smokeDir_ / "result.txt")
+            << "FAIL hardware UI timeout: " << v.action << " / " << runtime_.settingsView().message;
+        appExitCode = 1;
+        hardwareSmokePort_.clear();
+        Close();
+        return;
+    }
+    if (smokeStep_ == 0 && !enumeration_.valid()) {
+        auto found = std::find_if(portList_.begin(), portList_.end(),
+                                  [this](const Port &p) { return p.name == hardwareSmokePort_; });
+        if (found != portList_.end()) {
+            ports_->SetSelection(static_cast<int>(found - portList_.begin()));
+            connect();
+            smokeStep_ = 1;
+        }
+    } else if (smokeStep_ == 1 && runtime_.settingsView().loaded && !runtime_.settingsView().busy &&
+               fresh(v, now)) {
+        notebook_->SetSelection(2);
+        smokeStep_ = 2;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 2 && now - smokeStepAt_ > 300) {
+        snapshot("profiles-controller");
+        notebook_->SetSelection(3);
+        smokeStep_ = 3;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 3 && now - smokeStepAt_ > 300) {
+        snapshot("test-controller");
+        auto s = runtime_.settingsView();
+        bool ok =
+            profiles_->resourcesReady() && s.error.empty() && v.errors == 0 && notebook_->GetPageCount() == 4;
+        std::ofstream(smokeDir_ / "result.txt")
+            << (ok ? "PASS" : "FAIL") << " hardware GUI read-only smoke; " << v.firmware << " UID " << v.uid
+            << " CRC " << settingsCrc(s.saved) << " reports " << v.reports << " errors " << v.errors << '\n';
+        std::ofstream(smokeDir_ / "telemetry.json") << v.telemetry->raw.dump(2);
+        appExitCode = ok ? 0 : 1;
+        hardwareSmokePort_.clear();
+        Close();
+    }
 }
 void MainFrame::close(wxCloseEvent &e) {
     if (closing_) {
@@ -1002,7 +1062,10 @@ void MainFrame::close(wxCloseEvent &e) {
         for (auto &name : labels_)
             labels.push_back(u(name));
         std::ofstream out(dataDir_ / "preferences.json");
-        out << Json{{"labels", labels}, {"cli", simulate_ ? "" : u(cli_->GetValue())}}.dump(2);
+        out << Json{{"labels", labels},
+                    {"physical_mapping", 1},
+                    {"cli", simulate_ ? "" : u(cli_->GetValue())}}
+                   .dump(2);
     } catch (...) {
     }
     if (e.CanVeto()) {
@@ -1042,8 +1105,11 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
         return;
     }
     if (smokeStep_ == 0 && canTare(v, now)) {
-        require(notebook_->GetPageCount() == 3, "exactly three notebook tabs");
-        require(notebook_->GetSelection() == 2, "Test default");
+        require(runtime_.settingsView().loaded, "settings automatically read on capable connection");
+        require(notebook_->GetPageCount() == 4, "exactly four notebook tabs");
+        require(GetIcon().IsOk(), "embedded application icon");
+        require(profiles_->smokeCheck(), "profile controls and embedded artwork");
+        require(notebook_->GetSelection() == 3, "Test default");
         require(!v.telemetry->raw["haptic"][0].get<int>() && !v.telemetry->raw["haptic"][1].get<int>(),
                 "no automatic haptics");
         runtime_.recording(smokeDir_ / "telemetry.csv", true);
@@ -1053,12 +1119,12 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
         smokeStep_ = 1;
         smokeStepAt_ = now;
     } else if (smokeStep_ == 1 && v.tareSuccess && v.telemetry->arrival > v.tareAt) {
-        require(markLoad_->IsEnabled(),"Load applied is enabled after successful Tare and telemetry");
+        require(markLoad_->IsEnabled(), "Load applied is enabled after successful Tare and telemetry");
         runtime_.load(-128);
         loadAt_ = now;
         smokeStep_ = 2;
     } else if (smokeStep_ == 2 && canCalibrate(v, now, loadAt_)) {
-        require(calibrate_->IsEnabled(),"Calibrate control is enabled after settling");
+        require(calibrate_->IsEnabled(), "Calibrate control is enabled after settling");
         send(Command::Calibrate, 1000);
         smokeStep_ = 3;
     } else if (smokeStep_ == 3 && workflowComplete_) {
@@ -1096,11 +1162,12 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
     } else if (smokeStep_ == 8 && flash_.view().success) {
         snapshot("upload-mock");
         runtime_.connect(true);
-        notebook_->SetSelection(2);
+        notebook_->SetSelection(3);
         SetClientSize(FromDIP(wxSize(1040, 720)));
         smokeStep_ = 9;
         smokeStepAt_ = now;
-    } else if (smokeStep_ == 9 && fresh(v, now) && now - smokeStepAt_ > 300) {
+    } else if (smokeStep_ == 9 && fresh(v, now) && runtime_.settingsView().loaded &&
+               !runtime_.settingsView().busy && now - smokeStepAt_ > 300) {
         require(stop_->IsShownOnScreen(), "Stop All stays visible after resize");
         auto bottom = stop_->GetScreenRect();
         require(GetScreenRect().Contains(bottom), "Stop All inside frame");
@@ -1112,6 +1179,11 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
         smokeStep_ = 10;
         smokeStepAt_ = now;
     } else if (smokeStep_ == 10 && now - smokeStepAt_ > 300) {
+        notebook_->SetSelection(2);
+        smokeStep_ = 11;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 11 && now - smokeStepAt_ > 300) {
+        snapshot("profiles");
         std::ofstream out(smokeDir_ / "result.txt", std::ios::app);
         out << (smokeFailed_ ? "FAILED" : "PASS") << " layout scale " << layoutScale_
             << "; native monitor DPI " << GetDPI().x << ". Layout scaling is a synthetic stress test.\n";

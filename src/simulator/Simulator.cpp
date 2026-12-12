@@ -3,8 +3,10 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <bit>
 namespace ew {
 void Simulator::open(const std::wstring &) {
+    editing_ = false;
     open_ = true;
     output_.clear();
     decoder_.reset();
@@ -13,6 +15,7 @@ void Simulator::open(const std::wstring &) {
     lastReport_ = 0;
 }
 void Simulator::close() noexcept {
+    editing_ = false;
     open_ = false;
     output_.clear();
     motors_ = {};
@@ -21,7 +24,13 @@ void Simulator::close() noexcept {
 void Simulator::fault(Fault value) {
     fault_ = value;
     if (value == Fault::Reboot) {
+        live_ = saved_;
+        editing_ = false;
         report_ = nominalReport();
+        report_["strain_zero"] = live_[18];
+        report_["strain_scale_un"] = std::bit_cast<int32_t>(live_[19]);
+        report_["strain_tared"] = (live_[20] & 1) ? 1 : 0;
+        report_["strain_calibrated"] = (live_[20] & 2) ? 1 : 0;
         boot_ = 0;
         adcSince_ = 0;
         motors_ = {};
@@ -59,11 +68,17 @@ void Simulator::write(std::string_view bytes, Millis now) {
                        {"v", fault_ == Fault::WrongProtocol ? 2 : 1},
                        {"id", id},
                        {"ok", true},
-                       {"firmware", "1.0.0-simulator"},
+                       {"firmware", "1.4.0-simulator"},
                        {"board", "EWControllerOne"},
                        {"report_ms", interval_},
                        {"sysclk_hz", 64000000},
-                       {"calibration_persistent", false}});
+                       {"calibration_persistent", true},
+                       {"settings_schema", 1},
+                       {"profile_slots", 5}});
+            return;
+        }
+        if (cmd == "SETTINGS") {
+            settings(id, in);
             return;
         }
         if (cmd == "PING") {
@@ -125,6 +140,133 @@ void Simulator::write(std::string_view bytes, Millis now) {
         }
         reply(id, false, "command_or_range");
     });
+}
+void Simulator::settings(uint32_t id, std::istream &in) {
+    std::string sub, source;
+    in >> sub;
+    if (sub == "STATUS") {
+        queue(Json{{"type", "settings"},
+                   {"v", 1},
+                   {"id", id},
+                   {"ok", true},
+                   {"schema", 1},
+                   {"words", 832},
+                   {"generation", settingsGeneration_},
+                   {"persisted", persisted_},
+                   {"editing", editing_},
+                   {"saved_crc", settingsCrc(saved_)},
+                   {"edit_crc", editing_ ? settingsCrc(edit_) : 0u},
+                   {"active_slot", 4},
+                   {"restart_required", saved_ != live_}});
+        return;
+    }
+    if (sub == "GET") {
+        uint32_t offset = 0, count = 0;
+        in >> source >> offset >> count;
+        if (!in || !count || count > 16 || offset >= SettingsCount || count > SettingsCount - offset) {
+            reply(id, false, "settings_range");
+            return;
+        }
+        const SettingsWords *words = nullptr;
+        if (source == "LIVE")
+            words = &live_;
+        else if (source == "SAVED")
+            words = &saved_;
+        else if (source == "EDIT" && editing_)
+            words = &edit_;
+        if (!words) {
+            reply(id, false, "settings_not_editing");
+            return;
+        }
+        auto data = Json::array();
+        for (size_t i = offset; i < offset + count; ++i)
+            data.push_back((*words)[i]);
+        if (source == "EDIT" && fault_ == Fault::EditMismatch && offset == 32)
+            data[0] = ((*words)[32] + 1) % 3;
+        if (source == "SAVED" && fault_ == Fault::SavedMismatch && persisted_ && offset == 32)
+            data[0] = ((*words)[32] + 1) % 3;
+        queue(Json{{"type", "settings_data"},
+                   {"v", 1},
+                   {"id", id},
+                   {"ok", true},
+                   {"offset", offset},
+                   {"data", data}});
+        return;
+    }
+    if (sub == "BEGIN") {
+        if (editing_) {
+            reply(id, false, "settings_editing");
+            return;
+        }
+        edit_ = saved_;
+        editing_ = true;
+        reply(id, true, "ok");
+        return;
+    }
+    if (sub == "ABORT") {
+        editing_ = false;
+        reply(id, true, "ok");
+        return;
+    }
+    if (!editing_) {
+        reply(id, false, "settings_not_editing");
+        return;
+    }
+    if (sub == "SET") {
+        uint64_t offset = SettingsCount, value = 0;
+        in >> offset >> value;
+        if (!in || offset >= SettingsCount || value > UINT32_MAX) {
+            reply(id, false, "settings_range");
+            return;
+        }
+        edit_[static_cast<size_t>(offset)] = static_cast<uint32_t>(value);
+        reply(id, true, "ok");
+        return;
+    }
+    if (sub == "DEFAULTS") {
+        edit_ = defaultSettings();
+        reply(id, true, "ok");
+        return;
+    }
+    if (sub == "CAPTURE_STRAIN") {
+        edit_[18] = report_["strain_zero"];
+        edit_[19] = static_cast<uint32_t>(report_["strain_scale_un"].get<int32_t>());
+        edit_[20] = (report_["strain_tared"] == 1 ? 1u : 0u) | (report_["strain_calibrated"] == 1 ? 2u : 0u);
+        reply(id, true, "ok");
+        return;
+    }
+    if (sub == "VALIDATE" || sub == "SAVE") {
+        if (auto e = validateSettings(edit_)) {
+            queue(Json{{"type", "reply"},
+                       {"v", 1},
+                       {"id", id},
+                       {"ok", false},
+                       {"result", "settings_invalid"},
+                       {"bad_word", e->word}});
+            return;
+        }
+        if (sub == "SAVE") {
+            uint32_t crc = 0;
+            if (!(in >> crc) || crc != settingsCrc(edit_)) {
+                reply(id, false, "settings_crc");
+                return;
+            }
+            if (fault_ == Fault::FlashFailure) {
+                reply(id, false, "settings_flash");
+                return;
+            }
+            if (!persisted_ || saved_ != edit_)
+                ++settingsGeneration_;
+            saved_ = edit_;
+            persisted_ = true;
+            editing_ = false;
+            if (fault_ == Fault::LostSaveReply)
+                return;
+        }
+        reply(id, true, "ok");
+        return;
+    }
+    reply(id, false, "command_or_range");
 }
 void Simulator::generate(Millis now) {
     const auto previous = report_;

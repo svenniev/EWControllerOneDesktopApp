@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="760" viewBox="0 0 1000 760" role="img" class="controller-outline-top">
+  <title>EIKONAL.WORKS One — Top view — Monochrome outline</title>
+  <desc>Configuration art. The same side of the controller is on the right in both views. Transparent canvas.</desc>
+  <style>.controller-outline-top .shell, .controller-outline-top .upper, .controller-outline-top .lower, .controller-outline-top .well, .controller-outline-top .stick, .controller-outline-top .ball, .controller-outline-top .dpad, .controller-outline-top .key, .controller-outline-top .face, .controller-outline-top .socket {
+      stroke:#182331;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round
+    }.controller-outline-top .shell {fill:#fff}.controller-outline-top .upper {fill:#f5f8fa}.controller-outline-top .lower {fill:#f5f8fa}.controller-outline-top .well {fill:#e8eef3}.controller-outline-top .stick {fill:#fff}.controller-outline-top .ball {fill:#e8eef3}.controller-outline-top .dpad {fill:#f5f8fa}.controller-outline-top .key {fill:#f5f8fa}.controller-outline-top .socket {fill:#263447}.controller-outline-top .seam, .controller-outline-top .detail, .controller-outline-top .arc {fill:none;stroke-linecap:round;stroke-linejoin:round}.controller-outline-top .seam {stroke:#a2adba;stroke-width:2}.controller-outline-top .detail {stroke:#182331;stroke-width:2.5}.controller-outline-top .arc {stroke:#8493a3;stroke-width:4}.controller-outline-top .metal {fill:#c4ceda}.controller-outline-top .hit {fill:#fff;fill-opacity:0;stroke:none;stroke-width:4;stroke-linejoin:round;pointer-events:all}.controller-outline-top .control.is-active > .hit {stroke:#36a3ff}.controller-outline-top .face-1 {fill:#fff}.controller-outline-top .face-2 {fill:#fff}.controller-outline-top .face-3 {fill:#fff}.controller-outline-top .face-4 {fill:#fff}
+  </style>
+
+  <g aria-hidden="true">
+    <path class="upper" d="M199 85 V74 C199 54 227 44 274 44 C320 44 345 54 350 72 L353 86 Z"/>
+    <path class="upper" d="M649 86 V73 C651 54 680 44 728 44 C774 44 800 52 805 72 L808 87 Z"/>
+  </g>
+  <path class="shell" d="M60 554 C65 446 84 346 105 232 C122 131 145 95 203 77 C251 59 306 61 354 79 C408 99 458 130 501 130 C546 130 591 101 644 81 C709 55 781 62 826 82 C855 95 879 118 884 140 C888 153 882 162 871 162 C846 164 825 153 794 154 C734 154 686 203 686 263 C686 326 737 375 794 375 C840 375 871 353 893 316 C901 306 911 311 916 327 C931 385 939 464 940 542 C941 620 925 681 868 704 C811 729 746 705 680 678 C605 646 550 599 501 599 C447 599 394 645 318 678 C251 707 190 731 132 707 C77 685 54 628 60 554 Z"/>
+  <path class="seam" d="M77 497 C103 548 148 586 235 591 C319 597 418 565 485 557 M516 557 C596 571 684 595 784 591 C876 587 915 546 929 502"/>
+    <g id="outline-top-trackball" class="control" data-control="trackball">
+    <title>Trackball</title>
+    <path class="ball" d="M871 162 C825 143 781 150 748 170 C710 192 687 226 687 263 C687 324 734 373 794 373 C838 373 871 353 895 315 C919 275 903 194 871 162 Z"/>
+    <path class="arc" d="M734 231 C754 200 799 188 830 203"/>
+    <path class="hit" d="M871 162 C825 143 781 150 748 170 C710 192 687 226 687 263 C687 324 734 373 794 373 C838 373 871 353 895 315 C919 275 903 194 871 162 Z"/>
+  </g>
+    <g id="outline-top-joystick" class="control" data-control="joystick">
+    <title>Analog joystick</title>
+    <circle class="well" cx="202" cy="249" r="84"/>
+    <circle class="stick" cx="202" cy="249" r="77"/>
+    <circle class="seam" cx="202" cy="249" r="61"/>
+    <circle class="hit" cx="202" cy="249" r="84"/>
+  </g>
+  <g id="outline-top-dpad">
+    <title>Four-way directional pad</title>
+    <path class="dpad" d="M252 373 C252 352 267 339 288 339 C308 339 323 353 323 373 C323 395 334 406 356 406 C375 406 389 420 389 440 C389 460 375 475 355 475 C335 475 323 487 323 509 C323 528 308 543 288 543 C267 543 252 529 252 509 C252 487 241 475 219 475 C200 475 185 460 185 440 C185 420 200 406 220 406 C242 406 252 394 252 373 Z"/>
+      <g id="outline-top-dpad-up" class="control" data-control="dpad-up">
+    <title>D-pad: Up</title>
+    <circle class="detail" cx="288" cy="374" r="23"/>
+    <circle class="hit" cx="288" cy="374" r="27"/>
+  </g>
+      <g id="outline-top-dpad-right" class="control" data-control="dpad-right">
+    <title>D-pad: Right</title>
+    <circle class="detail" cx="353" cy="440" r="23"/>
+    <circle class="hit" cx="353" cy="440" r="27"/>
+  </g>
+      <g id="outline-top-dpad-down" class="control" data-control="dpad-down">
+    <title>D-pad: Down</title>
+    <circle class="detail" cx="288" cy="507" r="23"/>
+    <circle class="hit" cx="288" cy="507" r="27"/>
+  </g>
+      <g id="outline-top-dpad-left" class="control" data-control="dpad-left">
+    <title>D-pad: Left</title>
+    <circle class="detail" cx="222" cy="440" r="23"/>
+    <circle class="hit" cx="222" cy="440" r="27"/>
+  </g>
+  </g>
+    <g id="outline-top-face-1" class="control" data-control="face-1">
+    <title>Face button 1 (mint)</title>
+    <circle class="face face-1" cx="636" cy="263" r="22"/>
+    <circle class="hit" cx="636" cy="263" r="24"/>
+  </g>
+    <g id="outline-top-face-2" class="control" data-control="face-2">
+    <title>Face button 2 (pink)</title>
+    <circle class="face face-2" cx="665" cy="354" r="22"/>
+    <circle class="hit" cx="665" cy="354" r="24"/>
+  </g>
+    <g id="outline-top-face-3" class="control" data-control="face-3">
+    <title>Face button 3 (blue)</title>
+    <circle class="face face-3" cx="736" cy="402" r="22"/>
+    <circle class="hit" cx="736" cy="402" r="24"/>
+  </g>
+    <g id="outline-top-face-4" class="control" data-control="face-4">
+    <title>Face button 4 (yellow)</title>
+    <circle class="face face-4" cx="821" cy="419" r="22"/>
+    <circle class="hit" cx="821" cy="419" r="24"/>
+  </g>
+    <g id="outline-top-center-1" class="control" data-control="center-1">
+    <title>Center button 1</title>
+    <circle class="key" cx="417" cy="505" r="21"/>
+    <circle class="hit" cx="417" cy="505" r="23"/>
+  </g>
+    <g id="outline-top-center-2" class="control" data-control="center-2">
+    <title>Center button 2</title>
+    <circle class="key" cx="500" cy="492" r="21"/>
+    <circle class="hit" cx="500" cy="492" r="23"/>
+  </g>
+    <g id="outline-top-center-3" class="control" data-control="center-3">
+    <title>Center button 3</title>
+    <circle class="key" cx="583" cy="505" r="21"/>
+    <circle class="hit" cx="583" cy="505" r="23"/>
+  </g>
+    <g id="outline-top-switch-opening" class="control" data-control="switch-opening">
+    <title>Center switch opening</title>
+    <rect class="socket" x="484" y="538" width="32" height="17" rx="2"/><rect class="metal" x="501" y="541" width="8" height="11" rx="1"/>
+    <rect class="hit" x="482" y="536" width="36" height="21" rx="3"/>
+  </g>
+</svg>

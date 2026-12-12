@@ -2,6 +2,7 @@
 #include "protocol/Protocol.h"
 #include <deque>
 #include <memory>
+#include "profiles/Settings.h"
 
 namespace ew {
 enum class State { Disconnected, Opening, Handshaking, Connected, Stale, Closing, Error };
@@ -17,6 +18,8 @@ struct SessionView {
     std::shared_ptr<const TelemetrySnapshot> telemetry;
     std::string firmware, uid, action = "Choose a COM port or start the simulator";
     bool authorized = false, pending = false;
+    bool profilesSupported = false, calibrationPersistent = false, settingsBusy = false;
+    uint32_t settingsSchema = 0;
     uint32_t interval = 50;
     uint64_t errors = 0, reports = 0, gaps = 0, generation = 0;
     double rate = 0;
@@ -29,6 +32,13 @@ struct Request {
     Command kind;
     uint32_t value;
     Millis sent;
+    std::string expected = "reply";
+    Millis timeout = 1000;
+};
+struct Completion {
+    uint32_t id;
+    bool timedOut;
+    Json data;
 };
 class Session {
   public:
@@ -37,6 +47,11 @@ class Session {
     void feed(std::string_view bytes, Millis now);
     void tick(Millis now);
     bool request(Command c, uint32_t value, Millis now);
+    bool requestSettings(const SettingsCommand &command, Millis now);
+    std::optional<Completion> completion(uint32_t id) const;
+    uint32_t pendingId() const {
+        return pending_ ? pending_->id : 0;
+    }
     void close(Millis now);
     void closed();
     void fail(std::string reason);
@@ -58,6 +73,8 @@ class Session {
     Millis openedAt_ = 0, closeAt_ = 0, rateAt_ = 0;
     uint64_t rateCount_ = 0;
     bool stopQueued_ = false, stopDone_ = false;
+    std::deque<Completion> completions_;
+    void completed(uint32_t id, bool timeout, Json data);
 };
 bool fresh(const SessionView &view, Millis now);
 bool canHaptic(const SessionView &view, Millis now);

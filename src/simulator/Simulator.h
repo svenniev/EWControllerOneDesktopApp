@@ -1,5 +1,6 @@
 #pragma once
 #include "serial/Serial.h"
+#include "profiles/Settings.h"
 namespace ew {
 enum class Fault {
     None,
@@ -12,7 +13,11 @@ enum class Fault {
     Reboot,
     Disconnect,
     Fragmented,
-    LostReply
+    LostReply,
+    LostSaveReply,
+    FlashFailure,
+    EditMismatch,
+    SavedMismatch
 };
 class Simulator final : public Transport {
   public:
@@ -45,5 +50,9 @@ class Simulator final : public Transport {
     std::array<Millis, 2> motors_{};
     int load_ = 0;
     std::vector<std::string> commands_;
+    SettingsWords saved_ = defaultSettings(), live_ = saved_, edit_ = saved_;
+    bool editing_ = false, persisted_ = false;
+    uint32_t settingsGeneration_ = 0;
+    void settings(uint32_t id, std::istream &in);
 };
 } // namespace ew

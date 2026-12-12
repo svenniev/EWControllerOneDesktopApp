@@ -80,8 +80,9 @@ std::vector<Port> enumeratePorts() {
                 ids += L" " + id;
                 auto pos = id.find_last_of(L'\\');
                 auto tail = pos == std::wstring::npos ? id : id.substr(pos + 1);
-                if (std::regex_match(tail, std::wregex(L"[0-9A-Fa-f]{24}")))
-                    p.uid = utf8(tail);
+                std::wsmatch serial;
+                if (std::regex_match(tail, serial, std::wregex(L"([0-9A-Fa-f]{24})(-[0-4]-[0-7])?")))
+                    p.uid = utf8(serial[1].str());
             }
             DEVINST parent{};
             if (CM_Get_Parent(&parent, ancestor, 0) != CR_SUCCESS)

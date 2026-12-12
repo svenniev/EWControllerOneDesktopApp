@@ -1,13 +1,13 @@
 # EW Controller One Test Application
 
 Native Windows x64 bring-up dashboard for the EWControllerOne protocol v1. C++20,
-wxWidgets 3.2.8, Visual Studio 2022 and CMake 3.24+. Exactly three tabs: Upload
-Firmware, Calibrations and Test (the default). No controller is required for the
+wxWidgets 3.2.8, Visual Studio 2022 and CMake 3.24+. Four tabs: Upload
+Firmware, Calibrations, Profiles and Test (the default). No controller is required for the
 simulator. See [validation](docs/VALIDATION.md) for the actual checks performed.
 
 ## Run the release
 
-Extract `dist/EWControllerOne-1.0.0-win64.zip` and run `EWControllerOne.exe`.
+Extract `dist/EWControllerOne-1.1.0-win64.zip` and run `EWControllerOne.exe`.
 Double-click `Run-Simulator.cmd` to connect the deterministic simulator, or run:
 
 ```powershell
@@ -30,7 +30,7 @@ build. The generated demo image is synthetic and must never be used on hardware.
 ## Build from source
 
 Install Visual Studio 2022 with Desktop development with C++, Windows SDK, CMake
-3.24 or later, and Git. From this directory in PowerShell:
+3.24 or later, Git, and Python 3 for the independent CRC test. From this directory in PowerShell:
 
 ```powershell
 cmake --preset debug
@@ -55,8 +55,7 @@ FetchContent retrieves official source repositories at immutable commits:
 | nlohmann/json | 3.12.0 | `55f93686c01528224f448c19128836e7df245f72` |
 
 The Debug and Release presets share a Visual Studio multi-configuration build
-tree. Delete that generated tree to configure fully clean. Source and fetched
-dependencies are deliberately not tracked. This task does not initialize Git.
+tree. Delete that generated tree to configure fully clean. Build output and fetched dependencies are ignored by Git.
 
 For an offline build, supply already populated source trees (wxWidgets must
 include its pinned submodules) and disable updates:
@@ -101,6 +100,10 @@ Battery displays voltage and the raw BQ pin interpretation, never a percentage.
 CHG_n=1 with PGOOD_n=0 means Not charging / Power good, not Full. LED dots show
 order only: firmware animates the LEDs and DMA success does not prove light.
 
+## Profiles and persistent settings
+
+Firmware 1.4.0 adds five editable profiles and persistent PCB calibration. See the [profile editor guide](docs/PROFILE_EDITOR.md) for recovery, mappings, calibration, import/export and verified uploads. Controller images and the app icon are embedded; the EXE can run on its own.
+
 ## Strain calibration
 
 1. Remove load, let the bridge settle and wait for ADC validity plus a full
@@ -111,7 +114,7 @@ order only: firmware animates the LEDs and DMA success does not prove light.
 3. Verify several loads. Completion requires both command success and a later
    calibrated report. Record local pass/fail notes and optionally save JSON.
 
-Calibration is RAM-only and lost on reset. Tare clears the previous scale.
+TARE/CAL update RAM. On firmware 1.4.0, capture the result into the desktop draft and explicitly upload it to persist it. Tare clears the previous scale.
 Negative bridge scales are supported. Rail readings and spans below eight counts
 are rejected. Loading JSON is reference-only and sends no device commands.
 In the simulator: tare at offset 0, then set an offset such as -128 or +128
@@ -139,7 +142,7 @@ Select an enumerated probe explicitly; the first probe is never auto-selected.
 Connect SWDIO/SWCLK/GND/VTref and NRST (required for `mode=UR`). Supply correct
 target power; VTref is a reference, not a power supply. Select the generated
 CPU1 `.bin`. The app shows canonical path, size, BCrypt SHA-256, STM32WB55 target
-and `0x08000000`. It checks 8..524288 bytes, 8-byte SP alignment within
+and `0x08000000`. It checks 8..491520 bytes, 8-byte SP alignment within
 `0x20000000..0x20030000` inclusive, and a Thumb reset entry inside the image.
 These are plausibility checks, not proof of board compatibility. ELF/HEX are
 deliberately rejected.

@@ -135,6 +135,10 @@ void parser() {
     CHECK(!parseMessage(x.dump(), errors));
     x = r;
     x["haptic"][0] = 5;
+    CHECK(parseMessage(x.dump(), errors));
+    x["haptic"][0] = 100;
+    CHECK(parseMessage(x.dump(), errors));
+    x["haptic"][0] = 101;
     CHECK(!parseMessage(x.dump(), errors));
     x = r;
     x.erase("strain_ready");
@@ -154,6 +158,8 @@ void sessions() {
     Session s;
     handshake(s);
     CHECK(s.view.authorized);
+    CHECK(!s.view.profilesSupported);
+    CHECK(!s.requestSettings({SettingsVerb::Status}, 1035));
     CHECK(!s.view.pending);
     CHECK(s.request(Command::Left, 250, 1040));
     CHECK(s.takeWrite() == "3 HAPTIC L 250\n");

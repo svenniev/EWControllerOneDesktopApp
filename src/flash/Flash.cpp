@@ -26,8 +26,8 @@ uint32_t word(const std::vector<uint8_t> &b, size_t i) {
 }
 } // namespace
 void validateVectors(const std::vector<uint8_t> &bytes) {
-    if (bytes.size() < 8 || bytes.size() > 512 * 1024)
-        throw std::runtime_error("BIN must contain 8..524288 bytes");
+    if (bytes.size() < 8 || bytes.size() > 480 * 1024)
+        throw std::runtime_error("BIN must contain 8..491520 bytes");
     auto sp = word(bytes, 0), reset = word(bytes, 4);
     if ((sp & 7) || sp < 0x20000000 || sp > 0x20030000)
         throw std::runtime_error(
@@ -42,8 +42,8 @@ Firmware validateFirmware(const std::filesystem::path &file) {
     Firmware f;
     f.path = std::filesystem::canonical(file);
     f.size = std::filesystem::file_size(f.path);
-    if (f.size < 8 || f.size > 512 * 1024)
-        throw std::runtime_error("BIN must contain 8..524288 bytes");
+    if (f.size < 8 || f.size > 480 * 1024)
+        throw std::runtime_error("BIN must contain 8..491520 bytes");
     std::ifstream stream(f.path, std::ios::binary);
     std::vector<uint8_t> bytes(static_cast<size_t>(f.size));
     if (!stream.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())))

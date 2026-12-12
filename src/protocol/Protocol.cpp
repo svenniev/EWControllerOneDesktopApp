@@ -117,8 +117,34 @@ std::optional<Message> parseMessage(std::string_view line, std::string &error) {
                     throw std::runtime_error("report interval");
                 integer(j, "sysclk_hz", 1, UINT32_MAX);
                 boolean(j, "calibration_persistent");
+                if (j.contains("settings_schema"))
+                    integer(j, "settings_schema", 0, UINT32_MAX);
+                if (j.contains("profile_slots"))
+                    integer(j, "profile_slots", 0, UINT32_MAX);
             } else {
                 string(j, "result");
+                if (j.contains("bad_word"))
+                    integer(j, "bad_word", 0, UINT32_MAX);
+            }
+        } else if (result.type == "settings" || result.type == "settings_data") {
+            integer(j, "id", 0, UINT32_MAX);
+            boolean(j, "ok");
+            result.id = j["id"].get<uint32_t>();
+            if (j["ok"] != true)
+                throw std::runtime_error("Settings failure must use a reply envelope");
+            if (result.type == "settings") {
+                for (auto key : {"schema", "words", "generation", "saved_crc", "edit_crc"})
+                    integer(j, key, 0, UINT32_MAX);
+                integer(j, "active_slot", 0, 4);
+                for (auto key : {"persisted", "editing", "restart_required"})
+                    boolean(j, key);
+            } else {
+                integer(j, "offset", 0, 831);
+                auto &a = j.at("data");
+                if (!a.is_array() || a.empty() || a.size() > 16 || a.size() > 832 - j["offset"].get<size_t>())
+                    throw std::runtime_error("settings_data bounds");
+                for (auto &n : a)
+                    integer(Json{{"n", n}}, "n", 0, UINT32_MAX);
             }
         } else if (result.type == "report") {
             for (auto key :
@@ -144,10 +170,7 @@ std::optional<Message> parseMessage(std::string_view line, std::string &error) {
             array(j, "accel", 3, INT16_MIN, INT16_MAX);
             array(j, "gyro", 3, INT16_MIN, INT16_MAX);
             array(j, "analog", 4, 0, 4095);
-            array(j, "haptic", 2, 0, 10);
-            for (auto &n : j["haptic"])
-                if (n != 0 && n != 10)
-                    throw std::runtime_error("haptic duty must be 0 or 10");
+            array(j, "haptic", 2, 0, 100);
             array(j, "paw_id", 2, 0, UINT8_MAX);
             array(j, "paw_delta", 2, INT8_MIN, INT8_MAX);
             array(j, "paw_total", 2, 0, UINT32_MAX);
@@ -209,6 +232,8 @@ Json nominalReport() {
 }
 const char *commandName(Command c) {
     switch (c) {
+    case Command::Settings:
+        return "SETTINGS";
     case Command::Info:
         return "INFO";
     case Command::Ping:
@@ -229,6 +254,8 @@ const char *commandName(Command c) {
     return "";
 }
 std::string commandLine(uint32_t id, Command kind, uint32_t value) {
+    if (kind == Command::Settings)
+        throw std::invalid_argument("Use structured settings command");
     if (!id)
         throw std::invalid_argument("Host request ID must be nonzero");
     bool arg = kind == Command::Report || kind == Command::Left || kind == Command::Right ||
@@ -283,8 +310,8 @@ std::optional<int32_t> strainScale(int zero, int raw, uint32_t known) {
     return static_cast<int32_t>(static_cast<int64_t>(known) * 1000 / span);
 }
 const std::array<const char *, 16> buttonLabels = {
-    "D-pad Up",   "A", "Select / Back", "Left trigger", "D-pad Right", "B", "Start",     "Right trigger",
-    "D-pad Down", "X", "Function",      "Right side",   "D-pad Left",  "Y", "Left side", "Joystick press"};
+    "D-pad Up",   "A", "Select / Back", "Right trigger", "D-pad Right", "B", "Start",     "Left trigger",
+    "D-pad Down", "X", "Function",      "Right side",    "D-pad Left",  "Y", "Left side", "Joystick press"};
 void Motion::update(const Json &r, bool reboot) {
     if (reboot)
         reset();

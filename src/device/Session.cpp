@@ -26,10 +26,10 @@ bool fresh(const SessionView &v, Millis now) {
            now - v.telemetry->arrival <= std::max(500u, 3 * v.interval);
 }
 bool canHaptic(const SessionView &v, Millis now) {
-    return fresh(v, now) && !v.pending && v.telemetry->raw["fault_n"] == 1;
+    return fresh(v, now) && !v.pending && !v.settingsBusy && v.telemetry->raw["fault_n"] == 1;
 }
 bool canTare(const SessionView &v, Millis now) {
-    return fresh(v, now) && !v.pending && v.telemetry->raw["adc_valid"] == 1 &&
+    return fresh(v, now) && !v.pending && !v.settingsBusy && v.telemetry->raw["adc_valid"] == 1 &&
            v.telemetry->raw["strain_ready"] == 1 && v.validAdcSince && now - v.validAdcSince >= 320;
 }
 bool canCalibrate(const SessionView &v, Millis now, Millis loadAt) {
@@ -49,6 +49,7 @@ void Session::open(std::string uid, Millis now) {
     view.uid = std::move(uid);
     view.state = State::Opening;
     decoder_.reset();
+    completions_.clear();
     motion_.reset();
     pending_.reset();
     write_.reset();
@@ -67,11 +68,13 @@ void Session::send(Command c, uint32_t value, Millis now) {
     if (!nextId_)
         nextId_ = 1;
     write_ = commandLine(id, c, value);
-    pending_ = Request{id, c, value, now};
+    pending_ = Request{id, c, value, now, c == Command::Info ? "info" : "reply", 1000};
     view.pending = true;
     log("Sent " + std::to_string(id) + " " + commandName(c));
 }
 bool Session::request(Command c, uint32_t value, Millis now) {
+    if (c == Command::Settings)
+        return false;
     if (c == Command::Stop) {
         if (!view.authorized || view.state == State::Closing || view.state == State::Error)
             return false;
@@ -99,6 +102,35 @@ bool Session::request(Command c, uint32_t value, Millis now) {
         log(e.what());
         return false;
     }
+}
+void Session::completed(uint32_t id, bool timeout, Json data) {
+    if (completions_.size() >= 32)
+        completions_.pop_front();
+    completions_.push_back({id, timeout, std::move(data)});
+}
+std::optional<Completion> Session::completion(uint32_t id) const {
+    for (auto it = completions_.rbegin(); it != completions_.rend(); ++it)
+        if (it->id == id)
+            return *it;
+    return {};
+}
+bool Session::requestSettings(const SettingsCommand &c, Millis now) {
+    if (pending_ || !view.authorized || !view.profilesSupported ||
+        (view.state != State::Connected && view.state != State::Stale))
+        return false;
+    uint32_t id = nextId_++;
+    if (!nextId_)
+        nextId_ = 1;
+    write_ = settingsCommandLine(id, c);
+    pending_ = Request{id,
+                       Command::Settings,
+                       0,
+                       now,
+                       settingsResponseType(c.verb),
+                       c.verb == SettingsVerb::Save ? 10000u : 1000u};
+    view.pending = true;
+    log("Sent " + write_->substr(0, write_->size() - 1));
+    return true;
 }
 void Session::feed(std::string_view bytes, Millis now) {
     auto errors = decoder_.errors;
@@ -164,12 +196,13 @@ void Session::message(const Message &m, Millis now) {
         return;
     }
     auto req = *pending_;
-    if (m.type != (req.kind == Command::Info ? "info" : "reply")) {
+    if (m.type != req.expected && !(m.type == "reply" && m.data["ok"] == false)) {
         log("Ignored reply with wrong type");
         return;
     }
     pending_.reset();
     view.pending = false;
+    completed(req.id, false, m.data);
     if (m.data["ok"] != true) {
         log(std::string(commandName(req.kind)) + " rejected: " + m.data.value("result", "unspecified error"));
         if (view.state == State::Handshaking)
@@ -179,11 +212,14 @@ void Session::message(const Message &m, Millis now) {
         return;
     }
     if (req.kind == Command::Info) {
-        if (m.data["board"] != "EWControllerOne" || m.data["calibration_persistent"] != false) {
+        if (m.data["board"] != "EWControllerOne") {
             fail("INFO identifies an incompatible board/contract; no actuation permitted");
             return;
         }
         view.firmware = m.data["firmware"].get<std::string>();
+        view.calibrationPersistent = m.data["calibration_persistent"].get<bool>();
+        view.settingsSchema = m.data.value("settings_schema", 0u);
+        view.profilesSupported = view.settingsSchema == 1 && m.data.value("profile_slots", 0u) == 5;
         view.authorized = true;
         if (view.state == State::Handshaking) {
             send(Command::Report, 50, now);
@@ -212,8 +248,9 @@ void Session::message(const Message &m, Millis now) {
     log(std::string(commandName(req.kind)) + " succeeded");
 }
 void Session::tick(Millis now) {
-    if (pending_ && now - pending_->sent >= 1000) {
+    if (pending_ && now - pending_->sent >= pending_->timeout) {
         auto c = pending_->kind;
+        completed(pending_->id, true, Json());
         pending_.reset();
         write_.reset();
         view.pending = false;
