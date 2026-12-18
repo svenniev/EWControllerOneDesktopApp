@@ -1,4 +1,5 @@
 #include "Protocol.h"
+#include "profiles/Settings.h"
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -35,7 +36,7 @@ void LineDecoder::feed(std::string_view bytes, const std::function<void(std::str
             buffer_.clear();
             discarding_ = false;
         } else if (!discarding_) {
-            if (buffer_.size() >= 2048) {
+            if (buffer_.size() >= 4096) {
                 buffer_.clear();
                 discarding_ = true;
                 ++errors;
@@ -71,7 +72,7 @@ void boolean(const Json &j, const char *key) {
 } // namespace
 std::optional<Message> parseMessage(std::string_view line, std::string &error) {
     try {
-        if (line.empty() || line.size() > 2048)
+        if (line.empty() || line.size() > 4096)
             throw std::runtime_error("empty/overlong frame");
         for (unsigned char c : line)
             if (c < 32 || c == 127)
@@ -111,7 +112,8 @@ std::optional<Message> parseMessage(std::string_view line, std::string &error) {
             result.id = j["id"].get<uint32_t>();
             if (result.type == "info") {
                 string(j, "board");
-                string(j, "firmware");
+                if (j.contains("firmware"))
+                    string(j, "firmware");
                 integer(j, "report_ms", 0, 1000);
                 if (j["report_ms"] != 0 && j["report_ms"].get<int>() < 20)
                     throw std::runtime_error("report interval");
@@ -136,12 +138,16 @@ std::optional<Message> parseMessage(std::string_view line, std::string &error) {
                 for (auto key : {"schema", "words", "generation", "saved_crc", "edit_crc"})
                     integer(j, key, 0, UINT32_MAX);
                 integer(j, "active_slot", 0, 4);
+                for (auto key : {"migrated", "ble_keys_ready", "ble_keys_persisted"})
+                    if (j.contains(key))
+                        boolean(j, key);
                 for (auto key : {"persisted", "editing", "restart_required"})
                     boolean(j, key);
             } else {
-                integer(j, "offset", 0, 831);
+                integer(j, "offset", 0, SettingsCount - 1);
                 auto &a = j.at("data");
-                if (!a.is_array() || a.empty() || a.size() > 16 || a.size() > 832 - j["offset"].get<size_t>())
+                if (!a.is_array() || a.empty() || a.size() > 16 ||
+                    a.size() > SettingsCount - j["offset"].get<size_t>())
                     throw std::runtime_error("settings_data bounds");
                 for (auto &n : a)
                     integer(Json{{"n", n}}, "n", 0, UINT32_MAX);
@@ -171,6 +177,22 @@ std::optional<Message> parseMessage(std::string_view line, std::string &error) {
             array(j, "gyro", 3, INT16_MIN, INT16_MAX);
             array(j, "analog", 4, 0, 4095);
             array(j, "haptic", 2, 0, 100);
+            if (j.contains("haptic_ccr"))
+                array(j, "haptic_ccr", 2, 0, UINT32_MAX);
+            if (j.contains("haptic_pins"))
+                array(j, "haptic_pins", 2, 0, 1);
+            for (auto key : {"motion_wake_ready", "oled_active", "ir_ready", "ir_busy"})
+                if (j.contains(key))
+                    integer(j, key, 0, 1);
+            for (auto key : {"idle_ms", "sleep_count", "wake_count", "oled_errors", "ir_frames", "ir_errors"})
+                if (j.contains(key))
+                    integer(j, key, 0, UINT32_MAX);
+            if (j.contains("power_state"))
+                integer(j, "power_state", 0, 2);
+            if (j.contains("wake_reason"))
+                integer(j, "wake_reason", 0, 7);
+            if (j.contains("battery_percent"))
+                integer(j, "battery_percent", 0, 100);
             array(j, "paw_id", 2, 0, UINT8_MAX);
             array(j, "paw_delta", 2, INT8_MIN, INT8_MAX);
             array(j, "paw_total", 2, 0, UINT32_MAX);
@@ -194,6 +216,21 @@ Json nominalReport() {
                 {"adc_valid", 1},
                 {"battery_raw", 2545},
                 {"battery_mv", 4100},
+                {"battery_percent", 90},
+                {"power_state", 0},
+                {"idle_ms", 0},
+                {"sleep_count", 0},
+                {"wake_count", 0},
+                {"wake_reason", 0},
+                {"motion_wake_ready", 0},
+                {"oled_active", 0},
+                {"oled_errors", 0},
+                {"ir_ready", 1},
+                {"ir_busy", 0},
+                {"ir_frames", 0},
+                {"ir_errors", 0},
+                {"haptic_ccr", {0, 0}},
+                {"haptic_pins", {0, 0}},
                 {"vdda_mv", 3300},
                 {"bq", {1, 0, 0, 0, 0}},
                 {"imu_valid", 1},
@@ -287,7 +324,7 @@ double scrollDegrees(int raw) {
 std::string batteryState(const Json &r) {
     if (r["bq"][3] == 1)
         return "No input";
-    if (r["bq"][4] == 0)
+    if (r["bq"][4] == 0 && r["bq"][2] == 0)
         return "Charging / Power good";
     return "Not charging / Power good";
 }
@@ -345,7 +382,7 @@ const std::vector<CsvColumn> &csvColumns() {
                     names = {"joystick_x", "joystick_y", "left", "right"};
                 else if (key == "accel" || key == "gyro")
                     names = {"x", "y", "z"};
-                else if (key == "haptic")
+                else if (key == "haptic" || key == "haptic_ccr" || key == "haptic_pins")
                     names = {"left", "right"};
                 else if (key == "paw_delta" || key == "paw_total")
                     names = {"x", "y"};
@@ -367,8 +404,11 @@ std::string csvHeader() {
 }
 std::string csvRow(const Json &r, std::string_view utc) {
     std::string line(utc);
-    for (auto &c : csvColumns())
-        line += "," + (c.index < 0 ? r.at(c.key) : r.at(c.key).at(c.index)).dump();
+    for (auto &c : csvColumns()) {
+        line += ",";
+        if (r.contains(c.key))
+            line += (c.index < 0 ? r.at(c.key) : r.at(c.key).at(c.index)).dump();
+    }
     return line + "\n";
 }
 } // namespace ew

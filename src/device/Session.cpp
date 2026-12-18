@@ -216,10 +216,10 @@ void Session::message(const Message &m, Millis now) {
             fail("INFO identifies an incompatible board/contract; no actuation permitted");
             return;
         }
-        view.firmware = m.data["firmware"].get<std::string>();
+        view.firmware = m.data.value("firmware", std::string{});
         view.calibrationPersistent = m.data["calibration_persistent"].get<bool>();
         view.settingsSchema = m.data.value("settings_schema", 0u);
-        view.profilesSupported = view.settingsSchema == 1 && m.data.value("profile_slots", 0u) == 5;
+        view.profilesSupported = view.settingsSchema == 2 && m.data.value("profile_slots", 0u) == 5;
         view.authorized = true;
         if (view.state == State::Handshaking) {
             send(Command::Report, 50, now);

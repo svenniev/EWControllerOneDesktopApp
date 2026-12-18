@@ -26,6 +26,9 @@ class Simulator final : public Transport {
     void write(std::string_view bytes, Millis now) override;
     void close() noexcept override;
     void fault(Fault value);
+    void migrateLegacy() {
+        persisted_ = migrated_ = true;
+    }
     void load(int counts) {
         load_ = counts;
     }
@@ -51,7 +54,7 @@ class Simulator final : public Transport {
     int load_ = 0;
     std::vector<std::string> commands_;
     SettingsWords saved_ = defaultSettings(), live_ = saved_, edit_ = saved_;
-    bool editing_ = false, persisted_ = false;
+    bool editing_ = false, persisted_ = false, migrated_ = false;
     uint32_t settingsGeneration_ = 0;
     void settings(uint32_t id, std::istream &in);
 };

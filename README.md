@@ -1,13 +1,13 @@
 # EW Controller One Test Application
 
 Native Windows x64 bring-up dashboard for the EWControllerOne protocol v1. C++20,
-wxWidgets 3.2.8, Visual Studio 2022 and CMake 3.24+. Four tabs: Upload
-Firmware, Calibrations, Profiles and Test (the default). No controller is required for the
+wxWidgets 3.2.8, Visual Studio 2022 and CMake 3.24+. The six tabs are Upload
+Firmware, Calibrations, Profiles, IR Bursts, Modules and Test (the default). No controller is required for the
 simulator. See [validation](docs/VALIDATION.md) for the actual checks performed.
 
 ## Run the release
 
-Extract `dist/EWControllerOne-1.1.0-win64.zip` and run `EWControllerOne.exe`.
+Extract `dist/EWControllerOne-1.2.1-win64.zip` and run `EWControllerOne.exe`.
 Double-click `Run-Simulator.cmd` to connect the deterministic simulator, or run:
 
 ```powershell
@@ -96,13 +96,24 @@ request, Stop All is prioritized immediately after that reply or timeout.
 An incompatible frame locks the session and closes the port. No automatic
 reconnect or automatic actuation is implemented.
 
-Battery displays voltage and the raw BQ pin interpretation, never a percentage.
-CHG_n=1 with PGOOD_n=0 means Not charging / Power good, not Full. LED dots show
-order only: firmware animates the LEDs and DMA success does not prove light.
+The header shows voltage, firmware battery percentage when available and charger
+status. Inactive CHG with power good means charging has stopped. Modules shows
+the expected LED state, wake diagnostics and actual motor duty. The Test buttons
+request 10% intensity, which gives 5% physical duty with the default 50% cap.
 
 ## Profiles and persistent settings
 
-Firmware 1.4.0 adds five editable profiles and persistent PCB calibration. See the [profile editor guide](docs/PROFILE_EDITOR.md) for recovery, mappings, calibration, import/export and verified uploads. Controller images and the app icon are embedded; the EXE can run on its own.
+Firmware 1.5 and 1.6 use schema 2. Firmware 1.6.0 adds **Threshold WASD** and
+**Interpolated WASD** under **Profiles → Joystick motion** with Keyboard Mode enabled.
+**Read controller**, **Upload Configuration** and
+**Cancel transfer** sit beside **Stop All** and operate on the complete draft.
+Edit the five profiles, PCB calibration, two IR bursts, attached display and
+power settings together. Reset to activate a changed configuration.
+
+**Migration pending** means the controller expanded a schema-1 record in RAM.
+Export the saved settings before the first upload. Even an unchanged upload
+commits schema 2, which older firmware cannot read. See the
+[configuration guide](docs/PROFILE_EDITOR.md) for details.
 
 ## Strain calibration
 
@@ -114,7 +125,7 @@ Firmware 1.4.0 adds five editable profiles and persistent PCB calibration. See t
 3. Verify several loads. Completion requires both command success and a later
    calibrated report. Record local pass/fail notes and optionally save JSON.
 
-TARE/CAL update RAM. On firmware 1.4.0, capture the result into the desktop draft and explicitly upload it to persist it. Tare clears the previous scale.
+TARE/CAL update RAM. On firmware 1.5.0, capture the result into the desktop draft and explicitly upload it to persist it. Tare clears the previous scale.
 Negative bridge scales are supported. Rail readings and spans below eight counts
 are rejected. Loading JSON is reference-only and sends no device commands.
 In the simulator: tare at offset 0, then set an offset such as -128 or +128

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(EWControllerOneTestApp VERSION 1.1.0 LANGUAGES CXX)
+project(EWControllerOneTestApp VERSION 1.2.1 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Windows x64 is required. Use the supplied VS 2022 presets.")
 endif()
@@ -51,7 +51,7 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/resources.cpp"
   COMMAND $<TARGET_FILE:wxrc> -c -n InitControllerResources -o "${CMAKE_BINARY_DIR}/generated/resources.cpp" "${CMAKE_SOURCE_DIR}/res/resources.xrc"
   DEPENDS wxrc res/resources.xrc ${EW_RESOURCE_IMAGES}
   VERBATIM)
-add_executable(EWControllerOne WIN32 src/app/App.cpp src/ui/MainFrame.cpp src/ui/ProfilesPanel.cpp src/ui/Plots.cpp src/app/app.rc "${CMAKE_BINARY_DIR}/generated/resources.cpp")
+add_executable(EWControllerOne WIN32 src/app/App.cpp src/ui/MainFrame.cpp src/ui/ProfilesPanel.cpp src/ui/BoardEditor.cpp src/ui/Plots.cpp src/app/app.rc "${CMAKE_BINARY_DIR}/generated/resources.cpp")
 target_link_libraries(EWControllerOne PRIVATE ew_core wx::core wx::base wx::xrc)
 target_link_options(EWControllerOne PRIVATE /MANIFEST:NO)
 include(CTest)

@@ -4,9 +4,10 @@
 #include <thread>
 using namespace ew;
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 3) {
-        std::cerr << "Usage: ew_hardware_test COM5 output-directory\nReads/backups all settings, stages and "
-                     "aborts a one-word change, saves identical settings, verifies after reconnect.\n";
+    const bool wasd = argc == 4 && std::wstring_view(argv[3]) == L"--wasd";
+    if (argc != 3 && !wasd) {
+        std::cerr << "Usage: ew_hardware_test COM5 output-directory [--wasd]\n"
+                     "Backs up settings, stages and aborts edits, then verifies after reconnect.\n";
         return 2;
     }
     Runtime runtime;
@@ -40,7 +41,7 @@ int wmain(int argc, wchar_t **argv) {
         wait([&] { return fresh(runtime.view(), monotonicMs()) && !runtime.view().pending; });
         auto v = runtime.view();
         if (!v.profilesSupported)
-            throw std::runtime_error("Controller lacks schema-1 profile support");
+            throw std::runtime_error("Controller lacks schema-2 profile support");
         report("Connected " + utf8(port.name) + " UID " + v.uid + " firmware " + v.firmware);
         auto load = [&] {
             if (!runtime.loadSettings())
@@ -59,30 +60,64 @@ int wmain(int argc, wchar_t **argv) {
         backup.close();
         if (!backup)
             throw std::runtime_error("Backup failed; no write attempted");
-        std::ofstream(output / "live-before.json") << exportSettings(before.live, v.firmware, v.uid).dump(2);
-        report("Backed up all 832 SAVED and LIVE words; CRC " + std::to_string(settingsCrc(before.saved)));
-        auto draft = before.saved;
-        draft[profileBase(4) + 120] ^= 1;
-        if (!runtime.saveSettings(draft, true))
-            throw std::runtime_error("Cannot start staged verification");
-        wait([&] { return !runtime.settingsView().busy; });
-        if (!runtime.settingsView().error.empty())
-            throw std::runtime_error(runtime.settingsView().error);
+        std::ofstream live(output / "live-before.json");
+        live << exportSettings(before.live, v.firmware, v.uid).dump(2);
+        live.close();
+        if (!live || before.status.at("editing").get<bool>())
+            throw std::runtime_error("LIVE backup failed or controller already editing. Staging skipped.");
+        report("Backed up all 992 SAVED and LIVE words; CRC " + std::to_string(settingsCrc(before.saved)));
+        auto stage = [&](const SettingsWords &draft) {
+            if (!runtime.saveSettings(draft, true))
+                throw std::runtime_error("Cannot start staged verification: " + runtime.settingsView().error);
+            wait([&] { return !runtime.settingsView().busy; });
+            if (!runtime.settingsView().error.empty())
+                throw std::runtime_error(runtime.settingsView().error);
+            report("VALIDATE, full EDIT comparison and ABORT passed. EDIT CRC " +
+                   std::to_string(settingsCrc(draft)));
+        };
+        if (wasd) {
+            if (!supportsJoystickWasd(v.firmware))
+                throw std::runtime_error("Joystick WASD requires firmware 1.6.0 or later");
+            for (auto mode : {3u, 4u}) {
+                auto draft = before.saved;
+                for (size_t slot = 0; slot < ProfileCount; ++slot) {
+                    const auto b = profileBase(slot);
+                    if (draft[b] != 0)
+                        draft[b + 1] |= 4;
+                    draft[b + 2] = mode;
+                }
+                report("Staging joystick mode " + std::to_string(mode) +
+                       " in all five slots, preserving thresholds and enabling Keyboard only on HID slots");
+                stage(draft);
+                std::ofstream(output / ("verified-mode-" + std::to_string(mode) + ".json"))
+                    << exportSettings(draft, v.firmware, v.uid).dump(2);
+            }
+        } else {
+            auto draft = before.saved;
+            draft[832] = 4;
+            draft[834] = 32;
+            draft[835] = 61;
+            draft[836] = 120;
+            draft[837] = 3550;
+            draft[838] = 3250;
+            draft[839] = 42;
+            for (auto b : {irBase(0), irBase(1)})
+                std::fill_n(draft.begin() + b, IrSize, 0);
+            const uint32_t nec[] = {2, 0xFACED00D, 2, 75, 0, 40000};
+            const uint32_t raw[] = {3, 0, 3, 80, 5, 36000, 0, 0, 4500, 4500, 560, 1690, 560};
+            std::copy(std::begin(nec), std::end(nec), draft.begin() + irBase(0));
+            std::copy(std::begin(raw), std::end(raw), draft.begin() + irBase(1));
+            report("Staging GME32128, battery/sleep/motor settings, NEC32 and raw IR without committing");
+            stage(draft);
+        }
         auto aborted = load();
-        if (aborted.saved != before.saved || aborted.status["generation"] != before.status["generation"] ||
-            aborted.status["editing"] != false)
+        if (aborted.saved != before.saved || aborted.live != before.live || runtime.view().errors ||
+            aborted.status["generation"] != before.status["generation"] || aborted.status["editing"] != false)
             throw std::runtime_error("ABORT did not preserve flash state");
-        report("BEGIN / changed SET / VALIDATE / 832-word EDIT readback / ABORT passed; flash unchanged");
-        if (!runtime.saveSettings(before.saved))
-            throw std::runtime_error("Cannot start identical settings save");
-        wait([&] { return !runtime.settingsView().busy; }, 20000);
-        auto after = runtime.settingsView();
-        if (!after.error.empty() || after.saved != before.saved || after.status["persisted"] != true)
-            throw std::runtime_error("Identical settings SAVE verification failed: " + after.error);
-        if (before.status["persisted"] == true && after.status["generation"] != before.status["generation"])
-            throw std::runtime_error("Unexpected generation increment for identical saved settings");
-        report("SAVE of byte-identical settings and STATUS/SAVED readback passed; generation " +
-               after.status["generation"].dump());
+        report("BEGIN / changed SET / VALIDATE / 992-word EDIT readback / ABORT passed; flash unchanged");
+        if (aborted.status["migrated"] != before.status["migrated"])
+            throw std::runtime_error("Unexpected schema migration");
+        report("Migration flag preserved. No SAVE issued.");
         wait([&] { return fresh(runtime.view(), monotonicMs()) && !runtime.view().pending; });
         if (runtime.view().interval != v.interval)
             throw std::runtime_error("Telemetry interval not restored");
@@ -94,7 +129,11 @@ int wmain(int argc, wchar_t **argv) {
         runtime.connect(false, port);
         wait([&] { return fresh(runtime.view(), monotonicMs()) && !runtime.view().pending; });
         auto reopened = load();
-        if (reopened.saved != before.saved || reopened.live != before.live)
+        if (runtime.view().uid != v.uid || runtime.view().firmware != v.firmware)
+            throw std::runtime_error("Reconnect identity or firmware changed");
+        if (reopened.saved != before.saved || reopened.live != before.live ||
+            reopened.status["generation"] != before.status["generation"] ||
+            reopened.status["migrated"] != before.status["migrated"] || runtime.view().errors)
             throw std::runtime_error("Reconnect settings differ from backup");
         auto final = exportSettings(reopened.saved, v.firmware, v.uid);
         final["status"] = reopened.status;

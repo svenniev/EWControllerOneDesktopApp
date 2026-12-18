@@ -1,4 +1,4 @@
-﻿#include "profiles/Transfer.h"
+#include "profiles/Transfer.h"
 #include "simulator/Simulator.h"
 #include "flash/Flash.h"
 #include <iostream>
@@ -65,7 +65,7 @@ struct Rig {
 void schema() {
     auto defaults = defaultSettings();
     CHECK(!validateSettings(defaults));
-    auto j = exportSettings(defaults, "1.4.0", "ORACLE");
+    auto j = exportSettings(defaults, "1.5.0", "ORACLE");
     std::filesystem::create_directories("test-artifacts");
     std::ofstream("test-artifacts/default-settings.json") << j.dump(2);
     CHECK(importSettings(j) == defaults);
@@ -121,9 +121,9 @@ void schema() {
     c[18] = 2100;
     c[20] = 3;
     CHECK(!validateSettings(c));
-    CHECK(importSettings(exportSettings(c, "1.4.0", "x")) == c);
+    CHECK(importSettings(exportSettings(c, "1.5.0", "x")) == c);
     CHECK(!identityChanged(c, defaults, 0));
-    auto p = exportProfile(defaults, 3, "1.4.0");
+    auto p = exportProfile(defaults, 3, "1.5.0");
     importProfile(c, 0, p);
     CHECK(c[18] == 2100 && std::bit_cast<int32_t>(c[19]) == -7812);
     CHECK(std::equal(c.begin() + 32, c.begin() + 192, defaults.begin() + 512));
@@ -134,7 +134,7 @@ void schema() {
     }
     for (auto key : {"schema", "crc32"}) {
         auto d = j;
-        d[key] = 2;
+        d[key] = 3;
         rejects([&] { importSettings(d); });
     }
     auto d = j;
@@ -184,8 +184,8 @@ void schema() {
         mask |= bit;
     }
     CHECK(mask == ~(1u << 19));
-    CHECK(settingsCommandLine(UINT32_MAX, {SettingsVerb::Set, 831, UINT32_MAX}).size() <= 96);
-    rejects([] { settingsCommandLine(1, {SettingsVerb::GetSaved, 831, 2}); });
+    CHECK(settingsCommandLine(UINT32_MAX, {SettingsVerb::Set, 991, UINT32_MAX}).size() <= 96);
+    rejects([] { settingsCommandLine(1, {SettingsVerb::GetSaved, 991, 2}); });
     rejects([] { settingsCommandLine(1, {SettingsVerb::GetSaved, 0, 17}); });
     std::vector<uint8_t> image(480 * 1024, 0);
     image[2] = 3;
@@ -195,6 +195,208 @@ void schema() {
     validateVectors(image);
     image.push_back(0);
     rejects([&] { validateVectors(image); });
+}
+void boardSettings() {
+    auto base = defaultSettings();
+    CHECK(irBase(0) == 848 && irBase(1) == 920);
+    auto checkBad = [&](size_t index, uint32_t value) {
+        auto bad = base;
+        bad[index] = value;
+        auto e = validateSettings(bad);
+        CHECK(e && e->word == index);
+    };
+    checkBad(832, 5);
+    checkBad(833, 64);
+    checkBad(834, 48);
+    checkBad(835, 62);
+    checkBad(836, 86401);
+    checkBad(837, 3300);
+    checkBad(837, 4201);
+    checkBad(838, 2799);
+    checkBad(839, 101);
+    for (size_t i = 840; i < 848; ++i)
+        checkBad(i, 1);
+    auto settings = base;
+    settings[832] = 4;
+    CHECK(validateSettings(settings)->word == 834);
+    settings[834] = 32;
+    settings[835] = 61;
+    settings[836] = 86400;
+    settings[837] = 4200;
+    settings[838] = 2800;
+    settings[839] = 0;
+    CHECK(!validateSettings(settings));
+    settings[832] = 3;
+    CHECK(validateSettings(settings)->word == 834);
+    settings[832] = 2;
+    CHECK(parseIrCode("0xE0E040BF") == base[849]);
+    CHECK(parseIrCode("ffffffff") == UINT32_MAX);
+    for (auto invalid : {"", "0x", "-1", "1G", "100000000", "123xyz"})
+        rejects([&] { parseIrCode(invalid); });
+    for (auto invalid : {"", "560, 560", "0", "99", "20001", "1e3", "560ms"})
+        rejects([&] { parseEnvelope(invalid); });
+    CHECK(parseEnvelope("100  560,\r\n20000").size() == 3);
+    auto pulses = irEnvelope(base, 0);
+    CHECK(pulses.size() == 67 && pulses[0] == 4500 && pulses[1] == 4500 && pulses.back() == 560);
+    CHECK(irEnvelope(base, 1).empty());
+    settings[848] = 2;
+    settings[849] = 0x80000000;
+    pulses = irEnvelope(settings, 0);
+    CHECK(pulses[0] == 9000 && pulses[3] == 1690 && pulses[5] == 560 && pulses[65] == 560);
+    for (auto b : {irBase(0), irBase(1)}) {
+        checkBad(b, 4);
+        checkBad(b + 2, 0);
+        checkBad(b + 2, 5);
+        checkBad(b + 3, 19);
+        checkBad(b + 3, 501);
+        checkBad(b + 4, 1);
+        checkBad(b + 5, 29999);
+        checkBad(b + 5, 56001);
+        for (size_t i = 6; i < 72; ++i)
+            checkBad(b + i, 1);
+        auto raw = base;
+        raw[b] = 3;
+        raw[b + 2] = 4;
+        raw[b + 3] = 500;
+        raw[b + 5] = 56000;
+        CHECK(validateIr(raw, (b - 848) / 72)->word == b + 4);
+        raw[b + 4] = 63;
+        std::fill_n(raw.begin() + b + 8, 63, 100);
+        CHECK(!validateSettings(raw));
+        raw[b + 4] = 64;
+        CHECK(validateSettings(raw)->word == b + 4);
+        raw[b + 4] = 63;
+        raw[b + 71] = 100;
+        CHECK(validateSettings(raw)->word == b + 71);
+        raw[b + 71] = 0;
+        raw[b + 8] = 20001;
+        CHECK(validateSettings(raw)->word == b + 8);
+        std::fill_n(raw.begin() + b + 8, 10, 20000);
+        CHECK(validateSettings(raw)->word == b + 4);
+        raw[b + 8] = 14700;
+        CHECK(!validateSettings(raw));
+    }
+    auto legacy = exportSettings(base, "1.4.0", "LEGACY");
+    legacy["schema"] = 1;
+    legacy.erase("word_count");
+    legacy["words"] = std::vector<uint32_t>(base.begin(), base.begin() + 832);
+    legacy["crc32"] = settingsCrc(std::span(base).first(832));
+    CHECK(importSettings(legacy) == base);
+    auto draft = settings;
+    draft[37] = 1700;
+    CHECK(importSettings(legacy, draft) == settings);
+    legacy["word_count"] = 992;
+    rejects([&] { importSettings(legacy); });
+    legacy["word_count"] = 832;
+    legacy["words"][37] = 1400;
+    rejects([&] { importSettings(legacy); });
+    auto profile = exportProfile(base, 0, "1.4.0");
+    profile["schema"] = 1;
+    importProfile(draft, 0, profile);
+    CHECK(draft == settings);
+
+    Rig rig;
+    SettingsDraft offline;
+    offline.set(839, 70);
+    offline.changed(irBase(0), IrSize);
+    offline.mergeUntouched(settings);
+    CHECK(offline.words[832] == 2 && offline.words[839] == 70 && offline.words[848] == 1);
+    offline.adopt(settings, "PCB");
+    CHECK(!offline.dirty && offline.edited.none() && offline.uid == "PCB");
+    rig.simulator.migrateLegacy();
+    rig.load();
+    CHECK(rig.transfer.view.status["migrated"] == true && rig.transfer.view.status["persisted"] == true);
+    CHECK(rig.count("SETTINGS SAVE ") == 0);
+    CHECK(rig.transfer.save(rig.session, base));
+    rig.finish();
+    CHECK(rig.transfer.view.error.empty() && rig.transfer.view.status["migrated"] == false);
+    CHECK(rig.transfer.view.status["generation"] == 1 &&
+          rig.transfer.view.status["restart_required"] == false);
+    CHECK(rig.count("SETTINGS SET ") == 0);
+    CHECK(rig.transfer.save(rig.session, base));
+    rig.finish();
+    CHECK(rig.transfer.view.status["generation"] == 1);
+    settings[920] = 3;
+    settings[924] = 63;
+    std::fill_n(settings.begin() + 928, 63, 100);
+    CHECK(rig.transfer.save(rig.session, settings));
+    rig.finish();
+    CHECK(rig.transfer.view.error.empty() && rig.transfer.view.saved == settings);
+    CHECK(rig.transfer.view.live == base && rig.transfer.view.status["restart_required"] == true);
+    CHECK(rig.count("SETTINGS SET 990 100") == 1);
+}
+void joystickKeyboard() {
+    CHECK(!supportsJoystickWasd("1.5.7"));
+    CHECK(!supportsJoystickWasd(""));
+    CHECK(!supportsJoystickWasd("unknown"));
+    CHECK(!supportsJoystickWasd("1.6"));
+    CHECK(supportsJoystickWasd("1.6.0"));
+    CHECK(supportsJoystickWasd("1.10.0"));
+    CHECK(supportsJoystickWasd("2.0.0"));
+    Rig rig;
+    rig.load();
+    const auto factory = rig.transfer.view.saved;
+    auto expected = factory;
+    for (size_t slot = 0; slot < ProfileCount; ++slot) {
+        const auto b = profileBase(slot);
+        CHECK(expected[b + 2] == 0 && expected[b + 3] == 512);
+        auto bad = factory;
+        bad[b + 2] = 5;
+        CHECK(!rig.transfer.save(rig.session, bad));
+        CHECK(rig.transfer.view.badWord == b + 2);
+        for (auto threshold : {0u, 1u, 2047u, 2048u}) {
+            bad[b + 2] = 4;
+            bad[b + 3] = threshold;
+            CHECK(validateSettings(bad).has_value() == (threshold == 0 || threshold == 2048));
+        }
+    }
+    CHECK(rig.count("SETTINGS BEGIN") == 0);
+    for (auto mode : {1u, 2u, 3u, 4u, 0u}) {
+        auto previous = expected;
+        for (size_t slot = 0; slot < ProfileCount; ++slot) {
+            auto b = profileBase(slot);
+            expected[b + 2] = mode;
+            CHECK(!identityChanged(previous, expected, slot));
+            auto copy = previous;
+            auto profile = exportProfile(expected, slot, "1.6.0");
+            importProfile(copy, slot, profile);
+            auto onlyMode = previous;
+            onlyMode[b + 2] = mode;
+            CHECK(copy == onlyMode);
+        }
+        CHECK(importSettings(exportSettings(expected, "1.6.0", "SIM")) == expected);
+        auto sets = rig.count("SETTINGS SET ");
+        CHECK(rig.transfer.save(rig.session, expected));
+        rig.finish();
+        CHECK(rig.transfer.view.error.empty());
+        CHECK(rig.count("SETTINGS SET ") == sets + ProfileCount);
+        CHECK(rig.transfer.view.saved == expected && rig.transfer.view.live == previous);
+        rig.simulator.fault(Fault::Reboot);
+        for (int i = 0; i < 100; ++i)
+            rig.step();
+        rig.load();
+        CHECK(rig.transfer.view.live == expected && rig.transfer.view.saved == expected);
+        CHECK(!rig.transfer.view.status.at("restart_required").get<bool>());
+    }
+    // Schema and count stay the same even on targets that cannot store WASD.
+    auto wasd = factory;
+    wasd[profileBase(2) + 2] = 3;
+    wasd[profileBase(4) + 2] = 4;
+    for (auto firmware : {"1.5.7", "", "unknown"}) {
+        rig.session.view.firmware = firmware;
+        auto before = rig.commands.size();
+        CHECK(!rig.transfer.save(rig.session, wasd));
+        CHECK(rig.transfer.view.error.find("B button") != std::string::npos);
+        CHECK(rig.transfer.view.error.find("Y button") != std::string::npos);
+        CHECK(rig.commands.size() == before);
+        CHECK(rig.transfer.save(rig.session, factory, true));
+        rig.finish();
+        CHECK(rig.transfer.view.error.empty());
+    }
+    rig.session.view.firmware = "1.10.0";
+    CHECK(rig.transfer.save(rig.session, wasd, true));
+    rig.finish();
+    CHECK(rig.transfer.view.error.empty() && rig.transfer.view.saved == factory);
 }
 void parser() {
     Json status = {{"type", "settings"},
@@ -225,7 +427,38 @@ void parser() {
         bad[key] = 1;
         CHECK(!parseMessage(bad.dump(), error));
     }
-    Json data = {{"type", "settings_data"}, {"v", 1}, {"id", 42}, {"ok", true}, {"offset", 816},
+    status["words"] = 992;
+    status["schema"] = 2;
+    status["migrated"] = true;
+    CHECK(parseMessage(status.dump(), error));
+    auto invalid = status;
+    invalid["migrated"] = 1;
+    CHECK(!parseMessage(invalid.dump(), error));
+    auto report = nominalReport();
+    report["future"] = "";
+    report["future"] = std::string(2047 - report.dump().size(), 'x');
+    auto wire = report.dump() + "\r\n";
+    CHECK(wire.size() == 2049);
+    LineDecoder reportDecoder;
+    int seen = 0;
+    for (char c : wire)
+        reportDecoder.feed(std::string_view(&c, 1), [&](std::string_view s) {
+            CHECK(parseMessage(s, error));
+            ++seen;
+        });
+    CHECK(seen == 1);
+    for (auto key : {"power_state", "battery_percent", "wake_reason", "ir_ready", "oled_active", "ir_frames",
+                     "haptic_ccr", "haptic_pins"}) {
+        auto bad = report;
+        bad[key] = -1;
+        CHECK(!parseMessage(bad.dump(), error));
+        CHECK(csvHeader().find(key) != std::string::npos);
+        report.erase(key);
+    }
+    CHECK(parseMessage(report.dump(), error));
+    auto csv = csvRow(report, "UTC");
+    CHECK(std::count(csv.begin(), csv.end(), ',') == std::ssize(csvColumns()));
+    Json data = {{"type", "settings_data"}, {"v", 1}, {"id", 42}, {"ok", true}, {"offset", 976},
                  {"data", Json::array()}};
     for (int i = 0; i < 16; ++i)
         data["data"].push_back(UINT32_MAX);
@@ -235,9 +468,9 @@ void parser() {
         bad["data"][0] = badval;
         CHECK(!parseMessage(bad.dump(), error));
     }
-    data["offset"] = 817;
+    data["offset"] = 977;
     CHECK(!parseMessage(data.dump(), error));
-    data["offset"] = 816;
+    data["offset"] = 976;
     data["data"].push_back(1);
     CHECK(!parseMessage(data.dump(), error));
     auto line = status.dump() + "\n";
@@ -259,8 +492,8 @@ void transactions() {
     rig.load();
     CHECK(!rig.transfer.view.status["persisted"].get<bool>());
     CHECK(rig.transfer.view.saved == defaultSettings());
-    CHECK(rig.count("GET SAVED") == 52);
-    CHECK(rig.count("GET LIVE") == 52);
+    CHECK(rig.count("GET SAVED") == 62);
+    CHECK(rig.count("GET LIVE") == 62);
     CHECK(rig.session.view.interval == 50);
     auto desired = rig.transfer.view.saved;
     desired[32 + 5] = 1250;
@@ -307,12 +540,15 @@ void transactions() {
     CHECK(rig.transfer.save(rig.session, desired));
     rig.finish();
     CHECK(rig.transfer.view.error.find("settings_flash") != std::string::npos);
+    CHECK(!rig.transfer.view.uncertain);
     rig.simulator.fault(Fault::None);
     rig.load();
     CHECK(rig.transfer.view.saved == baseline);
     CHECK(rig.transfer.save(rig.session, desired));
-    while (!rig.count("SETTINGS SET 37 1500"))
+    auto previous = rig.count("SETTINGS SET 37 1500");
+    for (int i = 0; i < 2000 && rig.count("SETTINGS SET 37 1500") == previous; ++i)
         rig.step();
+    CHECK(rig.count("SETTINGS SET 37 1500") == previous + 1);
     rig.transfer.cancel();
     rig.finish();
     CHECK(rig.transfer.view.error.find("Cancelled") != std::string::npos);
@@ -403,6 +639,8 @@ void transactions() {
 int main() {
     try {
         schema();
+        boardSettings();
+        joystickKeyboard();
         parser();
         transactions();
         std::cout << checks << " profile checks passed\n";

@@ -372,12 +372,12 @@ void simulator() {
     CHECK(sim.report()["strain_calibrated"] == 1);
     sim.write("4 HAPTIC L 250\n", 1750);
     sim.read(1800);
-    CHECK(sim.report()["haptic"][0] == 10 && sim.report()["haptic"][1] == 0);
+    CHECK(sim.report()["haptic"][0] == 5 && sim.report()["haptic"][1] == 0);
     sim.read(2050);
     CHECK(sim.report()["haptic"][0] == 0);
     sim.write("5 HAPTIC R 2000\n", 2050);
     sim.read(2100);
-    CHECK(sim.report()["haptic"][1] == 10);
+    CHECK(sim.report()["haptic"][1] == 5);
     sim.write("6 STOP\n", 2100);
     CHECK(sim.report()["haptic"][1] == 0);
     sim.fault(Fault::MotorFault);
@@ -405,7 +405,7 @@ void simulator() {
     sim.write("8 REPORT 0\n", 2750);
     sim.write("9 HAPTIC L 100\n", 2750);
     sim.read(2800);
-    CHECK(sim.report()["haptic"][0] == 10);
+    CHECK(sim.report()["haptic"][0] == 5);
     sim.read(2900);
     CHECK(sim.report()["haptic"][0] == 0);
     sim.fault(Fault::Disconnect);

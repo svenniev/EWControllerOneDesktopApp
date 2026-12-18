@@ -1,4 +1,4 @@
-"""Independent Python encoder/CRC oracle for the schema-1 factory fixture."""
+"""Independent Python encoder/CRC oracle for the schema-2 factory fixture."""
 import json
 import struct
 import sys
@@ -7,9 +7,9 @@ from pathlib import Path
 
 data = json.loads(Path(sys.argv[1]).read_text())
 words = data['words']
-assert len(words) == 832
-assert zlib.crc32(struct.pack('<832I', *words)) == data['crc32']
-expected = [0] * 832
+assert len(words) == 992
+assert zlib.crc32(struct.pack('<992I', *words)) == data['crc32']
+expected = [0] * 992
 for channel in range(4):
     expected[channel*4:channel*4+4] = [0, 2048, 4095, 0]
 expected[16] = 4095
@@ -28,5 +28,9 @@ for slot in range(5):
         expected[base+35+4*index] = mask
     expected[base+120:base+128] = [0x0C000C]*4 + [0x0C0C00, 0x00000C, 0x0C0000, 0x000C00]
     expected[base+128:base+136] = struct.unpack('<8I', b'EW Controller One'.ljust(32,b'\0'))
+assert data["schema"] == 2 and data["word_count"] == 992
+expected[832:840] = [0,128,64,60,90,3500,3300,50]
+expected[848:854] = [1,0xE0E040BF,1,45,0,38000]
+expected[920:926] = [0,0,1,45,0,38000]
 assert words == expected, 'Factory settings differ from independently encoded schema'
 print(f'Independent schema and zlib CRC32 oracle passed: {data["crc32"]}')

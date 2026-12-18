@@ -30,15 +30,18 @@ void SettingsTransfer::add(SettingsCommand c, const std::string &label,
 }
 void SettingsTransfer::status() {
     add({SettingsVerb::Status}, "Reading settings status", [this](const Json &j) {
-        if (j.at("schema") != 1 || j.at("words") != SettingsCount)
+        if (j.at("schema") != 2 || j.at("words") != SettingsCount || !j.contains("migrated")) {
+            view.loaded = false;
             throw std::runtime_error("Unsupported settings schema or size; writes disabled");
+        }
         view.status = j;
     });
 }
 void SettingsTransfer::read(SettingsVerb source, SettingsWords &destination, std::function<void()> done) {
     for (size_t offset = 0; offset < SettingsCount; offset += 16) {
         add({source, static_cast<uint32_t>(offset), 16},
-            "Reading " + std::to_string(offset + 16) + " / 832 words", [&, offset, done](const Json &j) {
+            "Reading " + std::to_string(offset + 16) + " / " + std::to_string(SettingsCount) + " words",
+            [&, offset, done](const Json &j) {
                 if (j.at("offset") != offset || j.at("data").size() != 16)
                     throw std::runtime_error("Readback offset/count mismatch");
                 for (size_t i = 0; i < 16; ++i)
@@ -55,6 +58,7 @@ void SettingsTransfer::restore() {
 bool SettingsTransfer::load(Session &s) {
     if (!start(s, "Reading saved and running settings"))
         return false;
+    view.loaded = false;
     status();
     read(SettingsVerb::GetSaved, baseline_, [this] {
         if (settingsCrc(baseline_) != view.status.at("saved_crc").get<uint32_t>())
@@ -74,7 +78,8 @@ bool SettingsTransfer::load(Session &s) {
         success_ = "Saved and running settings read successfully";
         view.uncertain = false;
         if (uncertainTarget_ && uncertainUid_ == view.uid) {
-            if (view.saved == *uncertainTarget_ && view.status.value("persisted", false)) {
+            if (view.saved == *uncertainTarget_ && view.status.value("persisted", false) &&
+                !view.status.value("migrated", true)) {
                 view.uncertain = false;
                 uncertainTarget_.reset();
                 success_ = "Previous upload verified in flash. Reset the controller to activate.";
@@ -95,6 +100,12 @@ bool SettingsTransfer::save(Session &s, const SettingsWords &desired, bool verif
     if (auto e = validateSettings(desired)) {
         view.error = e->message;
         view.badWord = e->word;
+        return false;
+    }
+    if (auto error = joystickCompatibilityError(desired, supportsJoystickWasd(s.view.firmware));
+        !error.empty()) {
+        view.error = error;
+        view.badWord.reset();
         return false;
     }
     const auto expected = view.saved;
@@ -135,7 +146,8 @@ void SettingsTransfer::reconcile() {
         if (settingsCrc(scratch_) != view.status.at("saved_crc").get<uint32_t>())
             throw std::runtime_error(
                 "SAVED readback CRC mismatch: save outcome remains uncertain. Read settings again.");
-        if (scratch_ != desired_ || !view.status.value("persisted", false)) {
+        if (scratch_ != desired_ || !view.status.value("persisted", false) ||
+            view.status.value("migrated", true) || view.status.value("editing", true)) {
             view.uncertain = false;
             uncertainTarget_.reset();
             throw std::runtime_error(
@@ -152,7 +164,8 @@ void SettingsTransfer::reconcile() {
     restore();
 }
 bool SettingsTransfer::capture(Session &s) {
-    if (!start(s, "Capturing RAM strain calibration into the desktop draft"))
+    if (!view.loaded || view.uncertain || view.uid != s.view.uid ||
+        !start(s, "Capturing RAM strain calibration into the desktop draft"))
         return false;
     add({SettingsVerb::Begin}, "Starting capture transaction");
     add({SettingsVerb::CaptureStrain}, "Capturing strain calibration");
@@ -215,7 +228,11 @@ void SettingsTransfer::tick(Session &s, Millis now) {
                 fail("Settings command timed out; operation stopped without replay");
             }
         } else if (!result->data.value("ok", false)) {
-            if (result->data.contains("bad_word"))
+            if (!step.report && step.command.verb == SettingsVerb::Save) {
+                view.uncertain = false;
+                uncertainTarget_.reset();
+            }
+            if (result->data.contains("bad_word") && result->data.at("bad_word") < SettingsCount)
                 view.badWord = result->data["bad_word"].get<size_t>();
             auto message = result->data.value("result", std::string("Settings command rejected"));
             if (view.badWord)

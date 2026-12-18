@@ -1,3 +1,90 @@
+# Joystick WASD validation, 2026-12-14
+
+The 1.2.1 Release GUI connected to firmware 1.6.0 on COM5, read schema 2
+and received 29 reports with zero protocol errors. The standalone executable
+matched the Release build and the executable in the ZIP.
+
+The hardware test staged Threshold WASD (3) and Interpolated WASD (4) in
+separate transactions across all five slots. It enabled Keyboard on the four
+HID profiles that lacked it, preserving the existing device classes and all
+five thresholds of 512. The controller accepted both VALIDATE commands. All
+992 EDIT words matched each time. Independent CRC32 checks yielded 2701993247
+and 2218307529 respectively.
+
+Both transactions ended with ABORT. After reconnect, SAVED and LIVE matched
+their backups. Generation remained 5 and the saved CRC remained 1567862383.
+The test issued no SAVE or reset. Local logs and backups are in
+`artifacts/hardware-2026-12-14-wasd/`. Repeat with a new output directory
+using `build\Release\ew_hardware_test.exe COM5 output-directory --wasd`.
+
+All six Release tests passed, including 3,214 core checks, 2,472 profile
+checks, an independent CRC oracle and three GUI layout scales. The simulator
+covered all five mode values across save, reboot and readback, file round trips,
+invalid values and incompatible target versions. COM mode cannot establish
+USB or BLE HID key transitions, diagonal behavior or physical tap rates.
+
+---
+
+# Firmware 1.5.0 and schema 2 validation, 2026-12-12
+
+EW Controller One 1.2.0 for Windows x64 supports protocol v1 and 992 settings
+words. See the [configuration guide](PROFILE_EDITOR.md) for the controls.
+
+## Controller on COM5
+
+The release application identified firmware 1.5.0, five profile slots and a
+stable 24-digit MCU UID. Generation 4, slot 0, persisted=true, migrated=true
+and restart_required=false were unchanged after testing. The original 832
+words matched the earlier schema-1 backup. Independent Python zlib CRC32
+matched the controller's expanded image at 1485372246.
+
+1. Backed up SAVED and LIVE before staging edits.
+2. Staged GME32128, 128 x 32 at 0x3D, timeout, battery thresholds, motor cap,
+   NEC32 and raw IR. The controller accepted VALIDATE. All 992 EDIT words
+   matched the intended values.
+3. Issued ABORT, confirmed editing=false, restored telemetry, sent STOP,
+   disconnected and reconnected. Both saved and running images matched the
+   backups. No SAVE, reset, firmware programming or actuator test was issued.
+4. Ran the standalone release GUI on COM5. All six tabs loaded. The final run
+   received 29 reports with zero protocol errors. The IR transmitter reported
+   ready and idle, the configured OLED was None, and both error counters were
+   zero. The firmware reported about 0.44 V and 0% with external power good.
+
+Local backups, serial logs, telemetry and screenshots are in
+`artifacts/hardware-2026-12-12-schema2/`. Backups and identifying information
+stay out of the release archive.
+
+## Automated checks
+
+All six CTest tests passed in both Debug and Release, including 3,214 core and
+2,290 profile checks per build. The suite covers schema-1 file
+migration, future schema rejection, validation of global and reserved words,
+MSB-first IR waveforms, raw limits, 2047-byte reports, CSV compatibility,
+CRC verification, cancellation, lost replies and reconnect reconciliation.
+The independent Python encoder matches all 992 default words. The simulated
+controller commits a pending migration on the first identical SAVE and leaves
+the generation unchanged on the next identical SAVE.
+
+The native GUI tests run at three synthetic layout scales on a 144 DPI desktop.
+They check the six tabs and use the shared button on IR Bursts to upload a
+calibration, profile, two IR slots, OLED and timeout in one operation. Readback
+verifies the saved values and that the live image still requires a reset.
+Build logs and JUnit results are under `build/schema2-*`. The executable imports
+only Windows system libraries.
+
+## Remaining bench checks
+
+A real SAVE would persist a schema migration even without changed values, so
+flash commits were tested in simulation. Physical IR output, reception by a TV,
+OLED pixels, sleep current, wake sources, battery accuracy, LEDs and motor
+movement require separate bench checks.
+
+---
+
+## Historical records
+
+The following sections document previous releases and their original limitations.
+
 # Profile update validation - 2026-12-10
 
 Release: EW Controller One Test Application 1.1.0, Windows x64, firmware contract 1.4.0 / schema 1.
@@ -31,18 +118,7 @@ The `ew_hardware_test` executable uses the application's actual Runtime, Session
 
 Evidence is preserved under `artifacts/hardware-2026-12-10/` (also originally under `build/hardware-2026-12-10/`). The initial discovery code recorded the Windows interface identifier in the backup UID field; the updated discovery code extracts the stable 24-hex MCU UID from the newer profile-suffixed USB serial.
 
-The user deliberately unplugged the controller before leaving. Connection testing is deferred at the user's request until they return. The completed serial transaction tests above remain valid; all implementation, local tests and release packaging are complete.
-
-### Resume connection testing
-
-When the user returns and reconnects the controller in Function diagnostic mode:
-
-1. Enumerate the current COM port; do not assume Windows has retained COM5. Verify the updated discovery extracts the stable 24-hex MCU UID from the profile-suffixed USB serial.
-2. Run the release GUI's read-only hardware smoke with `--hardware-smoke=COM5` (substitute the enumerated port). Confirm INFO, telemetry, automatic SAVED/LIVE reads, embedded artwork, profile status and orderly disconnect. Evidence is written under `hardware-ui` in the process working directory.
-3. Compare the reported generation and CRC with the preserved baseline (generation 4, CRC 4163089869), allowing for any intentional firmware/settings changes the user has made in the meantime. Preserve the existing backups.
-4. Record the outcome here. Further physical acceptance requires the user and assembled hardware; do not infer it from the GUI or simulator.
-
-No background polling, automatic reconnection or hardware writes are scheduled while the controller is absent.
+Connection testing resumed with firmware 1.5.0 on December 12. See the latest results above.
 
 No reset, firmware flash, changed flash commit, TARE/CAL, pairing deletion, or haptic actuation was performed on the hardware. This does not verify physical LED illumination, mechanical input correspondence, force accuracy, motor movement, BLE pairing/bonds, HID receipt or experimental flick gestures. These need explicit physical acceptance with the assembled controller.
 

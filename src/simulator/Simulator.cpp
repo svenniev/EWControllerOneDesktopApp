@@ -68,12 +68,12 @@ void Simulator::write(std::string_view bytes, Millis now) {
                        {"v", fault_ == Fault::WrongProtocol ? 2 : 1},
                        {"id", id},
                        {"ok", true},
-                       {"firmware", "1.4.0-simulator"},
+                       {"firmware", "1.6.0-simulator"},
                        {"board", "EWControllerOne"},
                        {"report_ms", interval_},
                        {"sysclk_hz", 64000000},
                        {"calibration_persistent", true},
-                       {"settings_schema", 1},
+                       {"settings_schema", 2},
                        {"profile_slots", 5}});
             return;
         }
@@ -149,8 +149,11 @@ void Simulator::settings(uint32_t id, std::istream &in) {
                    {"v", 1},
                    {"id", id},
                    {"ok", true},
-                   {"schema", 1},
-                   {"words", 832},
+                   {"schema", 2},
+                   {"migrated", migrated_},
+                   {"ble_keys_ready", true},
+                   {"ble_keys_persisted", persisted_},
+                   {"words", SettingsCount},
                    {"generation", settingsGeneration_},
                    {"persisted", persisted_},
                    {"editing", editing_},
@@ -255,9 +258,12 @@ void Simulator::settings(uint32_t id, std::istream &in) {
                 reply(id, false, "settings_flash");
                 return;
             }
-            if (!persisted_ || saved_ != edit_)
+            if (!persisted_ || migrated_ || saved_ != edit_)
                 ++settingsGeneration_;
             saved_ = edit_;
+            migrated_ = false;
+            motors_ = {};
+            report_["ir_busy"] = 0;
             persisted_ = true;
             editing_ = false;
             if (fault_ == Fault::LostSaveReply)
@@ -299,7 +305,10 @@ void Simulator::generate(Millis now) {
     report_["fault_n"] = fault_ == Fault::MotorFault ? 0 : 1;
     if (fault_ == Fault::MotorFault)
         motors_ = {};
-    report_["haptic"] = {motors_[0] > now ? 10 : 0, motors_[1] > now ? 10 : 0};
+    auto duty = 10u * live_[839] / 100;
+    report_["haptic"] = {motors_[0] > now ? duty : 0, motors_[1] > now ? duty : 0};
+    report_["oled_active"] = live_[832] ? 1 : 0;
+    report_["idle_ms"] = static_cast<uint32_t>(now - boot_) % 500u;
     report_["adc_valid"] = fault_ == Fault::InvalidAdc ? 0 : 1;
     if (fault_ == Fault::InvalidAdc)
         adcSince_ = now;

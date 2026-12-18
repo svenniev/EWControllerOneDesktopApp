@@ -1,4 +1,4 @@
-﻿#include "ProfilesPanel.h"
+#include "ProfilesPanel.h"
 #include <wx/xrc/xmlres.h>
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
@@ -12,6 +12,8 @@
 
 namespace ew {
 namespace {
+constexpr std::array<const char *, 5> joystickModes = {
+    "None", "Threshold arrows", "Interpolated Arrows", "Threshold WASD", "Interpolated WASD"};
 wxString w(const std::string &s) {
     return wxString::FromUTF8(s);
 }
@@ -170,28 +172,14 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
         style_->Append(n);
     style_->SetSelection(0);
     bar->Add(style_, 0, wxRIGHT, 16);
-    read_ = button(this, "Read controller", [this] {
-        if (draft_.dirty &&
-            wxMessageBox("Replace the unsaved desktop draft with the controller's saved settings?",
-                         "Read settings", wxYES_NO | wxICON_QUESTION, this) != wxYES)
-            return;
-        adoptRead_ = runtime_.loadSettings();
-    });
-    bar->Add(read_, 0, wxRIGHT, 8);
-    upload_ = button(this, "Upload Configuration", [this] { upload(); });
-    bar->Add(upload_, 0, wxRIGHT, 8);
-    cancel_ = button(this, "Cancel transfer", [this] { runtime_.cancelSettings(); });
-    bar->Add(cancel_, 0);
     root->Add(bar, 0, wxEXPAND | wxALL, 10);
     status_ = text(this, "Offline draft: factory defaults. Nothing has been sent.");
     status_->SetFont(GetFont().Bold());
     root->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
     detail_ =
         new wxStaticText(this, wxID_ANY, "", wxDefaultPosition, FromDIP(wxSize(-1, 46)), wxST_NO_AUTORESIZE);
-    detail_->SetMinSize(wxSize(-1,std::max(FromDIP(46),2*detail_->GetCharHeight()+12)));
+    detail_->SetMinSize(wxSize(-1, std::max(FromDIP(46), 2 * detail_->GetCharHeight() + 12)));
     root->Add(detail_, 0, wxEXPAND | wxALL, 10);
-    progress_ = new wxGauge(this, wxID_ANY, 100, wxDefaultPosition, FromDIP(wxSize(-1, 5)));
-    root->Add(progress_, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
     editable_ = new wxPanel(this);
     auto *body = new wxBoxSizer(wxHORIZONTAL);
     editable_->SetSizer(body);
@@ -229,6 +217,7 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
                 if (devices_[n]->GetValue())
                     v |= bits[n];
             changed(1, v);
+            refreshJoystick();
         });
     }
     rs->Add(classes, 0, wxEXPAND | wxALL, 6);
@@ -293,7 +282,7 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
             0, wxALIGN_CENTER_VERTICAL);
         std::vector<std::string> values;
         if (i == 2)
-            values = {"Off", "Threshold arrows", "Interpolated arrows"};
+            values.assign(joystickModes.begin(), joystickModes.end());
         if (i == 4)
             values = {"Off", "Relative stick", "Easing stick", "Legacy stick"};
         if (i == 13)
@@ -306,7 +295,13 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
             for (auto &v : values)
                 c->Append(w(v));
             grid->Add(c, 1, wxEXPAND);
-            c->Bind(wxEVT_CHOICE, [this, i, c](wxCommandEvent &) { changed(i, c->GetSelection()); });
+            c->Bind(wxEVT_CHOICE, [this, i, c](wxCommandEvent &) {
+                if (c->GetSelection() == wxNOT_FOUND)
+                    return;
+                changed(i, c->GetSelection());
+                if (i == 2)
+                    refreshJoystick();
+            });
         } else if (i == 8) {
             auto *group = new wxBoxSizer(wxVERTICAL);
             const char *labels[] = {"Y motion scrolls", "Reduce mouse sensitivity", "Mapped pressure button"};
@@ -335,8 +330,9 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
     motion->GetSizer()->Add(
         text(
             motion,
-            "Flick gestures require mechanical prototype acceptance.\nArrow modes produce keyboard usages; "
-            "enable Keyboard Mode.\nPressure endpoints are global PCB calibration, on the Calibrations tab."),
+            "Flick gestures require mechanical prototype acceptance.\nEnable Keyboard Mode for joystick keys. "
+            "WASD requires firmware 1.6.0 or later.\n"
+            "Pressure endpoints are global PCB calibration, on the Calibrations tab."),
         0, wxALL, 10);
     lighting->GetSizer()->Add(text(lighting, "Physical LED order; colours are RGB (not GRB).\nBrightness "
                                              "0..255 per channel; black switches an LED off."),
@@ -374,7 +370,7 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
             return;
         try {
             setProfileName(draft_.words, slot_, u(name_->GetValue()));
-            draft_.changed();
+            draft_.changed(profileBase(slot_) + 128, 8);
             name_->SetBackgroundColour(wxNullColour);
         } catch (...) {
             name_->SetBackgroundColour(wxColour(255, 215, 215));
@@ -407,6 +403,8 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
                0, wxRIGHT, 8);
     files->Add(button(this, "Restore slot defaults", [this] { restoreDefaults(false); }), 0, wxRIGHT, 8);
     files->Add(button(this, "Restore all profile defaults", [this] { restoreDefaults(true); }), 0);
+    for (auto *item : files->GetChildren())
+        fileControls_.push_back(item->GetWindow());
     root->Add(files, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
     root->Add(text(this, "Recovery: hold Function (matrix bit 10, row 2 / column 2) while "
                          "powering/resetting, then release.\nNormal BLE and USB HID modes have no COM port. "
@@ -414,6 +412,36 @@ ProfilesPanel::ProfilesPanel(wxWindow *parent, Runtime &runtime)
               0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
     refresh();
     FitInside();
+}
+void ProfilesPanel::makeSharedControls(wxWindow *parent, wxSizer *outer, wxSizer *footer,
+                                       wxScrolledWindow *ir, wxScrolledWindow *modules) {
+    tabs_ = static_cast<wxNotebook *>(GetParent());
+    board_.build(ir, modules);
+    auto *row = new wxBoxSizer(wxHORIZONTAL);
+    transferStatus_ = new wxStaticText(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
+                                       wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    transferStatus_->SetMinSize(wxSize(1, transferStatus_->GetCharHeight() + FromDIP(6)));
+    row->Add(transferStatus_, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+    progress_ = new wxGauge(parent, wxID_ANY, 100, wxDefaultPosition, parent->FromDIP(wxSize(130, 8)));
+    row->Add(progress_, 0, wxALIGN_CENTER_VERTICAL);
+    outer->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, parent->FromDIP(12));
+    read_ = button(parent, "Read controller", [this] {
+        if (draft_.dirty &&
+            wxMessageBox("Replace the unsaved desktop draft with the controller's saved settings?",
+                         "Read settings", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+            return;
+        adoptRead_ = runtime_.loadSettings();
+    });
+    footer->Add(read_, 0, wxRIGHT, 8);
+    upload_ = button(parent, "Upload Configuration", [this] { upload(); });
+    footer->Add(upload_, 0, wxRIGHT, 8);
+    cancel_ = button(parent, "Cancel transfer", [this] { runtime_.cancelSettings(); });
+    footer->Add(cancel_, 0, wxRIGHT, 12);
+    upload_->SetToolTip(
+        "Save the complete draft including calibrations, profiles, IR bursts and module settings.");
+    read_->Disable();
+    upload_->Disable();
+    cancel_->Disable();
 }
 void ProfilesPanel::changed(size_t rel, uint32_t value) {
     if (!refreshing_)
@@ -443,6 +471,20 @@ void ProfilesPanel::refreshBinding() {
             keyboard_->SetSelection(static_cast<int>(i));
     refreshing_ = prior;
 }
+void ProfilesPanel::refreshJoystick() {
+    const auto b = profileBase(slot_);
+    const auto mode = draft_.words[b + 2];
+    const bool keyboard = draft_.words[b] != 0 && (draft_.words[b + 1] & 4);
+    auto *choice = enums_[2];
+    // Keep an incompatible imported value in the draft until the user replaces it.
+    choice->SetSelection(mode < choice->GetCount() ? static_cast<int>(mode) : wxNOT_FOUND);
+    if (mode >= choice->GetCount())
+        choice->SetToolTip("Draft contains " + w(joystickModes.at(mode)) + ". Requires firmware 1.6.0 or later.");
+    else
+        choice->SetToolTip("Enable Keyboard Mode on USB or Bluetooth LE HID to use joystick keys.");
+    choice->Enable(keyboard);
+    numbers_[3]->Enable(keyboard && (mode == 1 || mode == 3));
+}
 void ProfilesPanel::refresh() {
     refreshing_ = true;
     size_t b = profileBase(slot_);
@@ -458,9 +500,10 @@ void ProfilesPanel::refresh() {
     for (size_t i = 2; i < 20; ++i) {
         if (numbers_[i])
             numbers_[i]->SetValue(draft_.words[b + i]);
-        if (enums_[i])
+        if (enums_[i] && i != 2)
             enums_[i]->SetSelection(draft_.words[b + i]);
     }
+    refreshJoystick();
     for (size_t i = 0; i < 3; ++i)
         pressure_[i]->SetValue((draft_.words[b + 8] & (1u << i)) != 0);
     for (size_t i = 0; i < 8; ++i) {
@@ -488,6 +531,13 @@ void ProfilesPanel::selectControl(int i) {
     }
 }
 void ProfilesPanel::highlight(size_t word) {
+    if (word >= SettingsCount)
+        return;
+    tabs_->SetSelection(word < 32 ? 1 : word < LegacyCount ? 2 : word < irBase(0) ? 4 : 3);
+    if (word >= LegacyCount) {
+        board_.focus(word);
+        return;
+    }
     if (word < 32) {
         if (calStatus_)
             calStatus_->SetLabel(w("Check " + settingName(word)));
@@ -495,8 +545,6 @@ void ProfilesPanel::highlight(size_t word) {
             calibration_[word]->SetFocus();
         return;
     }
-    if (word >= 832)
-        return;
     slot_ = (word - 32) / 160;
     refresh();
     auto rel = (word - 32) % 160;
@@ -515,6 +563,11 @@ void ProfilesPanel::highlight(size_t word) {
     }
 }
 void ProfilesPanel::upload() {
+    if (auto error = board_.error()) {
+        highlight(error->word);
+        wxMessageBox(w(error->message), "Invalid infrared burst", wxOK | wxICON_ERROR, tabs_);
+        return;
+    }
     auto connected = runtime_.view();
     if (calibrationEdited_ && draft_.uid != connected.uid) {
         if (wxMessageBox("The draft calibration came from a different or unknown PCB. Apply it to this "
@@ -541,10 +594,11 @@ void ProfilesPanel::upload() {
 void ProfilesPanel::restoreDefaults(bool all) {
     auto defaults = defaultSettings();
     if (all)
-        std::copy(defaults.begin() + 32, defaults.end(), draft_.words.begin() + 32);
+        std::copy(defaults.begin() + 32, defaults.begin() + LegacyCount, draft_.words.begin() + 32);
     else
         std::copy_n(defaults.begin() + profileBase(slot_), 160, draft_.words.begin() + profileBase(slot_));
-    draft_.changed();
+    draft_.changed(all ? CalibrationCount : profileBase(slot_),
+                   all ? ProfileCount * ProfileSize : ProfileSize);
     refresh();
 }
 void ProfilesPanel::importFile(bool profile) {
@@ -560,9 +614,9 @@ void ProfilesPanel::importFile(bool profile) {
         if (profile)
             importProfile(words, slot_, j);
         else {
-            words = importSettings(j);
+            words = importSettings(j, draft_.words);
             wxArrayString choices;
-            choices.Add("Import profiles only; preserve this PCB's calibration");
+            choices.Add("Import all settings except PCB calibration");
             choices.Add("Include hardware calibration from this file");
             auto v = runtime_.view();
             std::string uid = j.value("uid", std::string("unknown"));
@@ -582,10 +636,18 @@ void ProfilesPanel::importFile(bool profile) {
             else {
                 calibrationEdited_ = true;
                 draft_.uid = uid;
+                draft_.changed(0, CalibrationCount);
             }
         }
         draft_.words = words;
-        draft_.changed();
+        if (profile)
+            draft_.changed(profileBase(slot_), ProfileSize);
+        else {
+            auto length = j.at("schema") == 1 ? LegacyCount : SettingsCount;
+            draft_.changed(CalibrationCount, length - CalibrationCount);
+            if (length == SettingsCount)
+                board_.refresh();
+        }
         refresh();
     } catch (const std::exception &e) {
         wxMessageBox(w(e.what()), "Import rejected", wxOK | wxICON_ERROR, this);
@@ -594,6 +656,8 @@ void ProfilesPanel::importFile(bool profile) {
 void ProfilesPanel::exportFile(bool profile, bool saved) {
     try {
         auto s = runtime_.settingsView();
+        if (!saved && !profile && board_.error())
+            throw std::runtime_error(board_.error()->message);
         if (saved && !s.loaded)
             throw std::runtime_error("Read controller settings before exporting SAVED state");
         auto v = runtime_.view();
@@ -617,10 +681,21 @@ void ProfilesPanel::exportFile(bool profile, bool saved) {
         wxMessageBox(w(e.what()), "Export failed", wxOK | wxICON_ERROR, this);
     }
 }
-void ProfilesPanel::update() {
+void ProfilesPanel::update(bool firmwareBusy) {
     auto v = runtime_.view();
     auto s = runtime_.settingsView();
-    if (v.profilesSupported && v.authorized && !v.pending && !s.busy && autoGeneration_ != v.generation) {
+    const bool offerWasd = !v.authorized || (v.profilesSupported && supportsJoystickWasd(v.firmware));
+    if (offerWasd != offerWasd_) {
+        offerWasd_ = offerWasd;
+        auto *choice = enums_[2];
+        choice->Clear();
+        const auto count = offerWasd_ ? joystickModes.size() : 3;
+        for (size_t i = 0; i < count; ++i)
+            choice->Append(joystickModes[i]);
+        refreshJoystick();
+    }
+    if (!firmwareBusy && v.profilesSupported && v.authorized && !v.pending && !s.busy &&
+        autoGeneration_ != v.generation) {
         adoptRead_ = !draft_.dirty;
         if (runtime_.loadSettings())
             autoGeneration_ = v.generation;
@@ -628,15 +703,16 @@ void ProfilesPanel::update() {
     }
     if (s.revision != readRevision_) {
         readRevision_ = s.revision;
-        if (adoptRead_ || !draft_.dirty || draft_.words == s.saved) {
-            draft_.words = s.saved;
-            draft_.dirty = false;
-            draft_.uid = s.uid;
+        if (adoptRead_ || !draft_.dirty || (!board_.error() && draft_.words == s.saved)) {
+            draft_.adopt(s.saved, s.uid);
             calibrationEdited_ = false;
+            board_.refresh();
             refresh();
-        } else if (draft_.uid != s.uid && !calibrationEdited_) {
-            std::copy_n(s.saved.begin(), 32, draft_.words.begin());
-            draft_.uid = s.uid;
+        } else {
+            draft_.mergeUntouched(s.saved);
+            if (!calibrationEdited_)
+                draft_.uid = s.uid;
+            board_.refresh(true);
             refresh();
         }
         adoptRead_ = false;
@@ -649,26 +725,63 @@ void ProfilesPanel::update() {
         calibrationEdited_ = true;
         refresh();
     }
-    upload_->Enable(s.loaded && !s.uncertain && !s.busy && v.profilesSupported && v.authorized && !v.pending);
-    read_->Enable(!s.busy && v.profilesSupported && v.authorized && !v.pending);
+    if (!s.busy)
+        adoptRead_ = false;
+    board_.update(v, s);
+    for (auto *control : fileControls_)
+        control->Enable(!s.busy);
+    const auto incompatible = joystickCompatibilityError(draft_.words, offerWasd_);
+    const bool ready = !firmwareBusy && s.loaded && !s.uncertain && !s.busy && v.profilesSupported &&
+                       v.authorized && !v.pending;
+    upload_->Enable(ready && incompatible.empty());
+    read_->Enable(!firmwareBusy && !s.busy && v.profilesSupported && v.authorized && !v.pending);
     cancel_->Enable(s.busy);
     editable_->Enable(!s.busy);
     slots_->Enable(!s.busy);
     progress_->SetValue(s.busy && s.total ? static_cast<int>(100 * s.completed / s.total) : 0);
-    auto heading = s.busy                 ? s.message
-                   : !s.error.empty()     ? s.error
-                   : !v.authorized        ? "Offline draft retained; connect in diagnostic COM mode"
-                   : !v.profilesSupported ? "Profile uploads require firmware 1.4.0 with settings_schema=1"
-                                          : s.message;
+    auto heading =
+        s.busy             ? s.message
+        : !s.error.empty() ? s.error
+        : !v.authorized    ? "Offline draft retained; connect in diagnostic COM mode"
+        : !v.profilesSupported
+            ? "Configuration requires firmware 1.5.0 with schema 2 (992 words). Diagnostics remain available."
+            : s.message;
+    std::string footer = heading;
+    if (s.loaded && v.authorized && v.profilesSupported && !s.busy && s.error.empty()) {
+        footer = draft_.dirty ? "Unsaved configuration changes" : "Controller configuration";
+        if (s.status.value("migrated", false))
+            footer += "  |  Migration pending. Upload writes schema 2. Export before downgrading.";
+        else if (s.status.value("restart_required", false))
+            footer += "  |  Saved. Reset to activate.";
+        else if (!s.status.value("persisted", false))
+            footer += "  |  Factory defaults in RAM";
+        else
+            footer += "  |  Saved settings match the running configuration";
+        if (!incompatible.empty())
+            footer = incompatible;
+        else if (board_.error())
+            footer = board_.error()->message;
+        else if (auto e = validateSettings(draft_.words))
+            footer = e->message;
+    }
+    if (transferStatus_->GetLabel() != w(footer)) {
+        transferStatus_->SetLabel(w(footer));
+        transferStatus_->SetToolTip(w(footer));
+    }
     if (status_->GetLabel() != w(heading))
         status_->SetLabel(w(heading));
     std::string detail = draft_.dirty ? "DESKTOP DRAFT: unsaved edits" : "DESKTOP DRAFT: unchanged";
     if (s.loaded) {
-        detail +=
-            "  |  SAVED: " +
-            std::string(s.status.value("persisted", false) ? "flash" : "factory defaults (not persisted)") +
-            "  generation " + std::to_string(s.status.value("generation", 0u)) + "  CRC " +
-            std::to_string(settingsCrc(s.saved));
+        detail += "  |  SAVED: " +
+                  std::string(s.status.value("migrated", false)    ? "schema 1 expanded in RAM"
+                              : s.status.value("persisted", false) ? "schema 2 in flash"
+                                                                   : "factory defaults (not persisted)") +
+                  "  generation " + std::to_string(s.status.value("generation", 0u)) + "  CRC " +
+                  std::to_string(settingsCrc(s.saved));
+        if (s.status.contains("ble_keys_ready"))
+            detail += !s.status.value("ble_keys_ready", false)      ? "  |  BLE keys unavailable"
+                      : s.status.value("ble_keys_persisted", false) ? "  |  BLE keys saved"
+                                                                    : "  |  BLE keys in RAM";
         auto active = s.status.value("active_slot", 0u);
         detail += "\nLIVE at boot: " + std::string(slotNames[std::min(active, 4u)]) + "  |  Saved changes " +
                   (s.status.value("restart_required", false) ? "require reset" : "match running settings");
@@ -689,8 +802,8 @@ void ProfilesPanel::update() {
                                std::to_string(std::bit_cast<int32_t>(draft_.words[19])) +
                                " microN/count, flags " + std::to_string(draft_.words[20]) + ". " +
                                (draft_.dirty ? "Draft has unsaved changes. " : "") + s.message));
-        capture_->Enable(canTare(v, monotonicMs()) && v.profilesSupported && !s.busy);
-        calUpload_->Enable(upload_->IsEnabled());
+        capture_->Enable(canTare(v, monotonicMs()) && ready);
+
         for (size_t i = 0; i < captureButtons_.size(); ++i)
             captureButtons_[i]->Enable(
                 (i >= 16 ? canTare(v, monotonicMs())
@@ -783,12 +896,10 @@ void ProfilesPanel::makeCalibration(wxScrolledWindow *p) {
     capture_ =
         button(parent, "Capture RAM strain calibration into draft", [this] { runtime_.captureStrain(); });
     actions->Add(capture_, 0, wxRIGHT, 8);
-    calUpload_ = button(parent, "Upload configuration and calibration", [this] { upload(); });
-    actions->Add(calUpload_, 0);
     box->Add(actions, 0, wxALL, 10);
     calStatus_ = new wxStaticText(parent, wxID_ANY, "", wxDefaultPosition, FromDIP(wxSize(-1, 44)),
                                   wxST_NO_AUTORESIZE);
-    calStatus_->SetMinSize(wxSize(-1,std::max(FromDIP(44),2*calStatus_->GetCharHeight()+12)));
+    calStatus_->SetMinSize(wxSize(-1, std::max(FromDIP(44), 2 * calStatus_->GetCharHeight() + 12)));
     box->Add(calStatus_, 0, wxEXPAND | wxALL, 10);
     box->Add(text(parent,
                   "TARE / CAL update RAM only. Capture stages the coefficients in this desktop draft; "
@@ -875,6 +986,24 @@ void ProfilesPanel::captureKey() {
 bool ProfilesPanel::resourcesReady() const {
     return art_->ready();
 }
+bool ProfilesPanel::smokeUpload() {
+    if (runtime_.view().uid != "SIMULATOR0000000000000001" || !upload_->IsEnabled())
+        return false;
+    board_.smokeEdit();
+    calibration_[1]->SetValue(2050);
+    numbers_[5]->SetValue(1250);
+    for (auto *c : {calibration_[1], numbers_[5]}) {
+        wxCommandEvent e(wxEVT_TEXT, c->GetId());
+        e.SetEventObject(c);
+        c->GetEventHandler()->ProcessEvent(e);
+    }
+    if (board_.error() || validateSettings(draft_.words))
+        return false;
+    wxCommandEvent event(wxEVT_BUTTON, upload_->GetId());
+    event.SetEventObject(upload_);
+    upload_->GetEventHandler()->ProcessEvent(event);
+    return runtime_.settingsView().busy;
+}
 bool ProfilesPanel::smokeCheck() {
     auto saved = draft_;
     bool wasCalibrationEdited = calibrationEdited_, ok = resourcesReady();
@@ -951,6 +1080,6 @@ bool ProfilesPanel::smokeCheck() {
     calibrationEdited_ = wasCalibrationEdited;
     refresh();
     selectControl(1);
-    return ok;
+    return ok && board_.smokeCheck();
 }
 } // namespace ew

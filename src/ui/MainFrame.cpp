@@ -122,7 +122,7 @@ MainFrame::MainFrame(bool simulate, bool smoke, int scale, std::wstring hardware
     connect_ = button(root, "&Connect", [this] { connect(); });
     top->Add(connect_, 0, wxRIGHT, dip(16));
     battery_ = label(root, L"Battery —  Unknown");
-    battery_->SetMinSize(wxSize(dip(230), -1));
+    battery_->SetMinSize(wxSize(dip(280), -1));
     top->Add(battery_, 0, wxALIGN_CENTER_VERTICAL);
     outer->Add(top, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, dip(24));
     state_ = label(
@@ -134,22 +134,26 @@ MainFrame::MainFrame(bool simulate, bool smoke, int scale, std::wstring hardware
     auto *calPage = page("Calibrations");
     profiles_ = new ProfilesPanel(notebook_, runtime_);
     notebook_->AddPage(profiles_, "Profiles");
+    auto *irPage = page("IR Bursts");
+    auto *modulesPage = page("Modules");
     auto *testPage = page("Test");
     makeUpload(uploadPage);
     makeCalibration(calPage);
     profiles_->makeCalibration(calPage);
     makeTest(testPage);
-    notebook_->SetSelection(3);
+    notebook_->SetSelection(5);
     outer->Add(notebook_, 1, wxEXPAND | wxLEFT | wxRIGHT, dip(24));
     auto *safety = new wxBoxSizer(wxHORIZONTAL);
     globalFault_ = label(root, L"Outputs locked — connect and wait for fresh telemetry");
+    globalFault_->SetMinSize(wxSize(1, globalFault_->GetCharHeight() + FromDIP(6)));
     safety->Add(globalFault_, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, dip(16));
+    profiles_->makeSharedControls(root, outer, safety, irPage, modulesPage);
     stop_ = button(root, "&Stop All", [this] { send(Command::Stop); });
     if (!highContrast_) {
         stop_->SetForegroundColour(*wxWHITE);
         stop_->SetBackgroundColour(wxColour("#B4232C"));
     }
-    stop_->SetMinSize(wxSize(dip(130), dip(34)));
+    stop_->SetMinSize(wxSize(FromDIP(130), FromDIP(34)));
     safety->Add(stop_, 0);
     outer->Add(safety, 0, wxEXPAND | wxALL, dip(16));
     auto *frameSizer = new wxBoxSizer(wxVERTICAL);
@@ -268,7 +272,7 @@ void MainFrame::makeTest(wxScrolledWindow *p) {
     duration_ = new wxSpinCtrl(op, wxID_ANY, "250", wxDefaultPosition, wxSize(dip(78), -1), wxSP_ARROW_KEYS,
                                50, 2000, 250);
     controls->Add(duration_, 0, wxRIGHT, dip(8));
-    controls->Add(label(op, L"ms · fixed 10%"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dip(8));
+    controls->Add(label(op, L"ms · request 10%"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dip(8));
     left_ = button(op, "Run &Left",
                    [this] { send(Command::Left, static_cast<uint32_t>(duration_->GetValue())); });
     right_ = button(op, "Run &Right",
@@ -413,8 +417,7 @@ void MainFrame::makeCalibration(wxScrolledWindow *p) {
     records->Add(button(c, L"Load reference record…", [this] { loadRecord(); }), 0);
     three->Add(records, 0, wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
     reference_ = new wxTextCtrl(
-        c, wxID_ANY,
-        "Observation records are reference-only. Import schema-1 hardware calibration through Profiles.",
+        c, wxID_ANY, "Observation records are reference-only. Import hardware calibration through Profiles.",
         wxDefaultPosition, wxSize(-1, dip(54)), wxTE_MULTILINE | wxTE_READONLY);
     three->Add(reference_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
     p->GetSizer()->Add(three, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dip(16));
@@ -694,16 +697,18 @@ void MainFrame::render(const SessionView &v) {
     bool current = fresh(v, now);
     bool busy = flash_.view().busy || uploadWaiting_;
     bool connected = !runtime_.idle();
-    set(state_, (simulate_ ? L"SIMULATOR  •  " : L"●  ") + w(stateName(v.state)) + "   Firmware " +
-                    (v.firmware.empty() ? wxString("--") : w(v.firmware)) + " / protocol " +
+    set(state_, (simulate_ ? L"SIMULATOR  •  " : L"●  ") +
+                    (v.settingsBusy ? wxString("Configuration transfer") : w(stateName(v.state))) +
+                    "   Firmware " + (v.firmware.empty() ? wxString("--") : w(v.firmware)) + " / protocol " +
                     (v.authorized ? "1" : "unverified") + "   UID " + w(v.uid));
     connect_->SetLabel(connected ? "&Disconnect" : "&Connect");
     enabled(connect_, !busy && !closing_, "Firmware operation is active");
     ports_->Enable(!simulate_ && !connected && !busy);
     enabled(stop_, v.authorized && v.state != State::Closing && !busy,
             "STOP requires an identified open controller");
-    set(globalFault_, busy       ? L"Outputs locked during firmware operation"
-                      : !current ? L"Outputs locked — telemetry missing, stale or incompatible"
+    set(globalFault_, busy             ? L"Outputs locked during firmware operation"
+                      : v.settingsBusy ? L"Telemetry paused for transfer"
+                      : !current       ? L"Outputs locked — telemetry missing, stale or incompatible"
                       : v.telemetry->raw["fault_n"] == 0 ? L"FAULT — DRV8833 fault_n = 0; haptics disabled"
                                                          : L"DRV8833 fault_n = 1 • Stop All: Ctrl+Shift+S");
     enabled(left_, canHaptic(v, now) && !busy,
@@ -777,9 +782,13 @@ void MainFrame::render(const SessionView &v) {
     badge("paw", paw, L" • errors " + r["paw_errors"].dump());
     badge("strain", adc, L" • strain ADC; scroll errors " + r["scroll_errors"].dump());
     badge("outputs", r["fault_n"] == 1);
-    set(battery_, current && adc
-                      ? wxString::Format("%.2f V  ", r["battery_mv"].get<int>() / 1000.0) + w(batteryState(r))
-                      : wxString(current ? "Battery invalid / retained" : "Battery stale / Unknown"));
+    set(battery_,
+        current && adc
+            ? wxString::Format("%.2f V  ", r["battery_mv"].get<int>() / 1000.0) +
+                  (r.contains("battery_percent") ? wxString::Format("%d%%  ", r["battery_percent"].get<int>())
+                                                 : wxString()) +
+                  w(batteryState(r))
+            : wxString(current ? "Battery invalid / retained" : "Battery stale / Unknown"));
     for (size_t i = 0; i < 16; ++i) {
         bool pressed = (r["buttons"].get<uint16_t>() & (1u << i)) != 0;
         set(buttons_[i], wxString::Format("%02u  ", static_cast<unsigned>(i)) +
@@ -865,7 +874,7 @@ void MainFrame::render(const SessionView &v) {
             ? L"Hold load steady — waiting for a full fresh window"
             : L"Ready to Calibrate. A successful reply and subsequent calibrated flag are required.");
     set(fields_["outputs"],
-        wxString::Format(L"PB14 Left %d%% / PB13 Right %d%%\nDRV8833 fault_n %d • LED DMA %s",
+        wxString::Format(L"Physical duty   Left %d%% / Right %d%%\nDRV8833 fault_n %d • LED DMA %s",
                          r["haptic"][0].get<int>(), r["haptic"][1].get<int>(), r["fault_n"].get<int>(),
                          r["led_ok"] == 1 ? "OK" : "failed"));
     set(fields_["battery"],
@@ -914,7 +923,8 @@ void MainFrame::renderFlash() {
         probes_->SetSelection(wxNOT_FOUND);
     }
     bool selected = probes_->GetSelection() != wxNOT_FOUND;
-    enabled(upload_, !busy && f.cliValid && f.firmware.has_value() && selected,
+    enabled(upload_,
+            !busy && !runtime_.view().settingsBusy && f.cliValid && f.firmware.has_value() && selected,
             "Check CLI, select an enumerated ST-LINK serial and a valid BIN first");
     if (f.firmware) {
         auto &bin = *f.firmware;
@@ -978,7 +988,7 @@ void MainFrame::update(wxTimerEvent &) {
         flash_.upload(path(cli_->GetValue()), *pendingFirmware_, pendingProbe_, dataDir_ / "uploads");
     }
     if (!closing_)
-        profiles_->update();
+        profiles_->update(flash_.view().busy || uploadWaiting_);
     auto v = runtime_.view();
     render(v);
     renderFlash();
@@ -1030,13 +1040,24 @@ void MainFrame::hardwareSmoke(Millis now, const SessionView &v) {
     } else if (smokeStep_ == 2 && now - smokeStepAt_ > 300) {
         snapshot("profiles-controller");
         notebook_->SetSelection(3);
+        smokeStep_ = 20;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 20 && now - smokeStepAt_ > 300) {
+        snapshot("ir-controller");
+        notebook_->SetSelection(4);
+        smokeStep_ = 21;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 21 && now - smokeStepAt_ > 300) {
+        snapshot("modules-controller");
+        notebook_->SetSelection(5);
         smokeStep_ = 3;
         smokeStepAt_ = now;
     } else if (smokeStep_ == 3 && now - smokeStepAt_ > 300) {
         snapshot("test-controller");
         auto s = runtime_.settingsView();
-        bool ok =
-            profiles_->resourcesReady() && s.error.empty() && v.errors == 0 && notebook_->GetPageCount() == 4;
+        bool ok = profiles_->resourcesReady() && s.error.empty() && s.loaded && v.settingsSchema == 2 &&
+                  fresh(v, now) && v.telemetry->raw.contains("ir_ready") &&
+                  v.telemetry->raw.contains("oled_active") && v.errors == 0 && notebook_->GetPageCount() == 6;
         std::ofstream(smokeDir_ / "result.txt")
             << (ok ? "PASS" : "FAIL") << " hardware GUI read-only smoke; " << v.firmware << " UID " << v.uid
             << " CRC " << settingsCrc(s.saved) << " reports " << v.reports << " errors " << v.errors << '\n';
@@ -1081,7 +1102,9 @@ void MainFrame::snapshot(const std::string &name) {
     auto size = GetClientSize();
     wxBitmap bitmap(size.x, size.y);
     wxMemoryDC dst(bitmap);
-    dst.Blit(0, 0, size.x, size.y, &src, 0, 0);
+    if (hardwareSmokePort_.empty() ||
+        !::PrintWindow(static_cast<HWND>(GetHandle()), static_cast<HDC>(dst.GetHDC()), PW_CLIENTONLY))
+        dst.Blit(0, 0, size.x, size.y, &src, 0, 0);
     dst.SelectObject(wxNullBitmap);
     bitmap.SaveFile(wxString((smokeDir_ / (name + ".png")).wstring()), wxBITMAP_TYPE_PNG);
 }
@@ -1106,10 +1129,10 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
     }
     if (smokeStep_ == 0 && canTare(v, now)) {
         require(runtime_.settingsView().loaded, "settings automatically read on capable connection");
-        require(notebook_->GetPageCount() == 4, "exactly four notebook tabs");
+        require(notebook_->GetPageCount() == 6, "exactly six notebook tabs");
         require(GetIcon().IsOk(), "embedded application icon");
         require(profiles_->smokeCheck(), "profile controls and embedded artwork");
-        require(notebook_->GetSelection() == 3, "Test default");
+        require(notebook_->GetSelection() == 5, "Test default");
         require(!v.telemetry->raw["haptic"][0].get<int>() && !v.telemetry->raw["haptic"][1].get<int>(),
                 "no automatic haptics");
         runtime_.recording(smokeDir_ / "telemetry.csv", true);
@@ -1162,7 +1185,7 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
     } else if (smokeStep_ == 8 && flash_.view().success) {
         snapshot("upload-mock");
         runtime_.connect(true);
-        notebook_->SetSelection(3);
+        notebook_->SetSelection(5);
         SetClientSize(FromDIP(wxSize(1040, 720)));
         smokeStep_ = 9;
         smokeStepAt_ = now;
@@ -1175,6 +1198,28 @@ void MainFrame::smoke(Millis now, const SessionView &v) {
         connect_->Navigate(wxNavigationKeyEvent::IsForward);
         require(wxWindow::FindFocus() != nullptr, "keyboard traversal retains focus");
         snapshot("minimum-size");
+        notebook_->SetSelection(3);
+        smokeStep_ = 12;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 12 && now - smokeStepAt_ > 300) {
+        require(simulate_ && profiles_->smokeUpload(), "shared upload starts from IR Bursts");
+        smokeStep_ = 13;
+    } else if (smokeStep_ == 13 && !runtime_.settingsView().busy && fresh(v, now)) {
+        auto s = runtime_.settingsView();
+        require(s.error.empty() && s.loaded && s.saved[1] == 2050 && s.saved[37] == 1250 &&
+                    s.saved[832] == 4 && s.saved[834] == 32 && s.saved[836] == 180 && s.saved[848] == 2 &&
+                    s.saved[849] == 0x80000001u && s.saved[920] == 3 && s.saved[924] == 5 &&
+                    s.saved[928] == 9000 && s.live[832] == 0 && s.status.value("restart_required", false),
+                "all four editors saved together and LIVE unchanged");
+        smokeStep_ = 14;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 14 && now - smokeStepAt_ > 350) {
+        snapshot("ir-bursts");
+        notebook_->SetSelection(4);
+        smokeStep_ = 15;
+        smokeStepAt_ = now;
+    } else if (smokeStep_ == 15 && now - smokeStepAt_ > 350) {
+        snapshot("modules");
         runtime_.fault(Fault::Fragmented);
         smokeStep_ = 10;
         smokeStepAt_ = now;
